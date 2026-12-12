@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://jervis.local/schemas/ipc/ping.schema.json",
+  "title": "Ping",
+  "description": "Parameters and result for the phase 1 acceptance method ipc ping.",
+  "type": "object",
+  "$defs": {
+    "PingParams": {
+      "title": "PingParams",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "echo": {
+          "type": "string",
+          "description": "Optional opaque string echoed back unchanged."
+        }
+      }
+    },
+    "PingResult": {
+      "title": "PingResult",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["pong", "time"],
+      "properties": {
+        "pong": {
+          "type": "boolean",
+          "description": "Always true on success."
+        },
+        "time": {
+          "type": "string",
+          "description": "Server time in RFC 3339 format."
+        },
+        "echo": {
+          "type": "string",
+          "description": "The echo value from the request, when provided."
+        }
+      }
+    }
+  }
+}

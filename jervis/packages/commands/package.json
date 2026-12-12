@@ -1,0 +1,17 @@
+{
+  "name": "@jervis/commands",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Command definitions, local grammar parser, validation and the Action Engine.",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@jervis/geometry": "workspace:*",
+    "@jervis/scene": "workspace:*",
+    "@jervis/schemas": "workspace:*"
+  }
+}

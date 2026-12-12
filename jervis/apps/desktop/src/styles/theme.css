@@ -1,0 +1,43 @@
+/*
+ * Single Tailwind theme file for Jervis design tokens.
+ * All colours, typography and motion values live here — components use the
+ * generated utilities (bg-panel, text-muted, border-line, ...).
+ */
+@theme {
+  --color-void: #06080d;
+  --color-panel: #0d111a;
+  --color-panel-2: #111623;
+  --color-line: #1d2434;
+  --color-line-2: #2a3348;
+  --color-ink: #e7ecf8;
+  --color-muted: #8b95ac;
+  --color-dim: #5b6478;
+  --color-accent: #7c9cff;
+  --color-accent-2: #b48cff;
+  --color-ok: #4ade80;
+  --color-warn: #fbbf24;
+  --color-bad: #f87171;
+
+  --font-sans: "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "Cascadia Code", "Consolas", ui-monospace, monospace;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  body {
+    @apply bg-void text-ink font-sans antialiased;
+    background-image:
+      radial-gradient(60rem 30rem at 15% -10%, rgb(124 156 255 / 0.08), transparent 60%),
+      radial-gradient(50rem 25rem at 95% 0%, rgb(180 140 255 / 0.06), transparent 55%);
+    background-attachment: fixed;
+  }
+
+  ::selection {
+    background: rgb(124 156 255 / 0.3);
+  }
+}

@@ -1,0 +1,164 @@
+import { StatusDataSchema, type PingResult } from "@jervis/schemas";
+import { create } from "zustand";
+
+import { CoreClient, type ConnectionState, type CoreEndpoint } from "../lib/ipc/client";
+import { resolveEndpoint } from "../lib/ipc/endpoint";
+
+export type LogLevel = "info" | "warn" | "error" | "event";
+
+export interface LogLine {
+  id: number;
+  at: string;
+  level: LogLevel;
+  text: string;
+}
+
+interface CoreStore {
+  connection: ConnectionState | "idle";
+  endpoint: CoreEndpoint | null;
+  version: string | null;
+  online: boolean;
+  latencyMs: number | null;
+  lastPong: PingResult | null;
+  logs: LogLine[];
+  error: string | null;
+  start: () => Promise<void>;
+  ping: (echo?: string) => Promise<void>;
+  reconnect: () => void;
+  clearLogs: () => void;
+}
+
+let client: CoreClient | null = null;
+let startPromise: Promise<void> | null = null;
+let logSeq = 0;
+
+function logLine(level: LogLevel, text: string): LogLine {
+  return {
+    id: ++logSeq,
+    at: new Date().toLocaleTimeString([], { hour12: false }),
+    level,
+    text,
+  };
+}
+
+/**
+ * In the packaged app the embedded frontend can load before the Rust shell has
+ * parsed the core's ready line, and `invoke("ipc_endpoint")` then fails with
+ * "the core service is still starting". Poll briefly instead of surfacing a
+ * startup race as an error.
+ */
+async function resolveEndpointWhenReady(attempts = 40, delayMs = 150): Promise<CoreEndpoint> {
+  let lastError: unknown;
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    try {
+      return await resolveEndpoint();
+    } catch (error) {
+      lastError = error;
+      if (attempt < attempts - 1) {
+        await new Promise((resolve) => setTimeout(resolve, delayMs));
+      }
+    }
+  }
+  throw lastError instanceof Error ? lastError : new Error(String(lastError));
+}
+
+export const useCoreStore = create<CoreStore>((set, get) => {
+  const appendLog = (level: LogLevel, text: string) =>
+    set((state) => ({ logs: [...state.logs, logLine(level, text)].slice(-200) }));
+
+  return {
+    connection: "idle",
+    endpoint: null,
+    version: null,
+    online: false,
+    latencyMs: null,
+    lastPong: null,
+    logs: [],
+    error: null,
+
+    start: async () => {
+      if (client) {
+        client.connect();
+        return;
+      }
+      if (startPromise) return startPromise;
+
+      startPromise = (async () => {
+        set({ connection: "connecting", error: null });
+
+        try {
+          const endpoint = await resolveEndpointWhenReady();
+          set({ endpoint });
+          appendLog("info", `Endpoint ${endpoint.url}`);
+
+          client = new CoreClient({
+            endpoint,
+            endpointProvider: () => resolveEndpointWhenReady(10, 200),
+            onEndpoint: (next) => {
+              set({ endpoint: next });
+              appendLog("info", `Endpoint moved to ${next.url}`);
+            },
+            onState: (connection) => {
+              set({ connection });
+              if (connection === "open") appendLog("info", "Connected to core");
+              if (connection === "closed") appendLog("warn", "Core connection closed");
+            },
+            onEvent: (event) => {
+              if (event.event === "status") {
+                const status = StatusDataSchema.safeParse(event.data);
+                if (status.success) {
+                  set({ version: status.data.version, online: status.data.online });
+                  appendLog(
+                    "event",
+                    `event:status core=${status.data.core} v${status.data.version}`,
+                  );
+                  return;
+                }
+                appendLog("warn", "event:status had an unexpected payload");
+                return;
+              }
+              appendLog("event", `event:${event.event}`);
+            },
+            onLatency: (latencyMs) => set({ latencyMs }),
+            onProtocolError: (message) => appendLog("error", message),
+          });
+
+          client.connect();
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
+          set({ connection: "closed", error: message });
+          appendLog("error", message);
+        }
+      })();
+
+      try {
+        await startPromise;
+      } finally {
+        startPromise = null;
+      }
+    },
+
+    ping: async (echo) => {
+      if (!client) {
+        appendLog("error", "Core client has not started");
+        return;
+      }
+      try {
+        const result = await client.ping(echo?.trim() || undefined);
+        set({ lastPong: result, error: null });
+        appendLog("info", `ping -> pong (${get().latencyMs ?? "?"} ms)`);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        set({ error: message });
+        appendLog("error", message);
+      }
+    },
+
+    reconnect: () => {
+      if (client) client.reconnect();
+      else void get().start();
+    },
+
+    clearLogs: () => set({ logs: [] }),
+  };
+});

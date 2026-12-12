@@ -1,0 +1,15 @@
+{
+  "name": "@jervis/renderer",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Three.js scene builder, materials, overlays, picking and adaptive quality.",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@jervis/scene": "workspace:*"
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "identifier": "default",
+  "description": "Permissions for the main Jervis window. Only the plugins the shell actually uses are allowed; there is no wildcard filesystem or shell access.",
+  "windows": ["main"],
+  "permissions": [
+    "core:default",
+    "global-shortcut:default",
+    "autostart:default"
+  ]
+}

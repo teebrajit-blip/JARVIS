@@ -1,0 +1,15 @@
+{
+  "name": "@jervis/geometry",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Pure geometry: generators, topology, measurement, cross-sections, modifiers. No DOM, no Three.js.",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@jervis/schemas": "workspace:*"
+  }
+}

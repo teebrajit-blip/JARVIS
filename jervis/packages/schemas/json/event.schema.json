@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://jervis.local/schemas/ipc/event.schema.json",
+  "title": "ServerEvent",
+  "description": "A server-pushed event. Events are one-way: the core never expects a reply.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["event"],
+  "properties": {
+    "event": {
+      "type": "string",
+      "description": "Event name, e.g. \"status\"."
+    },
+    "data": {
+      "description": "Event payload (any JSON value), validated per event name."
+    }
+  }
+}

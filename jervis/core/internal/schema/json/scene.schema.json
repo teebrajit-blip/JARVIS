@@ -1,0 +1,160 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://jervis.local/schemas/scene/scene.schema.json",
+  "title": "SceneDocument",
+  "description": "The scene document: the single source of truth for what the user has created. Stored in millimetres, versioned, and only mutated through commands.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "id", "name", "unit", "objects", "createdAt", "updatedAt"],
+  "properties": {
+    "schemaVersion": {
+      "type": "integer",
+      "const": 1,
+      "description": "Document schema version. Migrations are explicit."
+    },
+    "id": {
+      "type": "string",
+      "description": "Stable document id."
+    },
+    "name": {
+      "type": "string",
+      "description": "User-facing document name."
+    },
+    "unit": {
+      "type": "string",
+      "const": "mm",
+      "description": "All geometry is stored in millimetres; display units are a setting."
+    },
+    "objects": {
+      "type": "array",
+      "description": "Objects in creation order. The last entry is $last.",
+      "items": { "$ref": "#/$defs/SceneObject" }
+    },
+    "createdAt": {
+      "type": "string",
+      "description": "Creation time, RFC 3339."
+    },
+    "updatedAt": {
+      "type": "string",
+      "description": "Last committed change, RFC 3339."
+    }
+  },
+  "$defs": {
+    "SceneObject": {
+      "description": "One created object: a parametric definition plus appearance and placement.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "type", "params", "appearance", "transform", "createdAt"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Stable object id, referenced by command targets."
+        },
+        "name": {
+          "type": "string",
+          "description": "Unique user-facing name, e.g. \"Cube\", \"Cube 2\"."
+        },
+        "type": {
+          "type": "string",
+          "description": "Registry type, e.g. \"cube\", \"sphere\", \"mobius\"."
+        },
+        "params": {
+          "$ref": "#/$defs/ParamMap"
+        },
+        "appearance": {
+          "$ref": "#/$defs/Appearance"
+        },
+        "transform": {
+          "$ref": "#/$defs/Transform"
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "Creation time, RFC 3339."
+        }
+      }
+    },
+    "ParamMap": {
+      "description": "Named parameters. Every value carries its unit; stored values are millimetres.",
+      "type": "object",
+      "additionalProperties": { "$ref": "#/$defs/ParamValue" }
+    },
+    "ParamValue": {
+      "description": "A numeric parameter with an explicit unit. Lengths are converted to millimetres at the command boundary.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["value", "unit"],
+      "properties": {
+        "value": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Parameter magnitude in the given unit."
+        },
+        "unit": {
+          "type": "string",
+          "enum": ["mm", "cm", "m", "in"],
+          "description": "Length unit. Stored parameters always use \"mm\"."
+        }
+      }
+    },
+    "Appearance": {
+      "description": "How an object is drawn. Rendering reads this; commands write it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["opacity", "wireframe", "showVertices", "showEdges", "showDiagonals"],
+      "properties": {
+        "opacity": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "1 is opaque, 0 is invisible."
+        },
+        "wireframe": {
+          "type": "boolean",
+          "description": "Draw edges only."
+        },
+        "showVertices": {
+          "type": "boolean",
+          "description": "Draw vertex handles."
+        },
+        "showEdges": {
+          "type": "boolean",
+          "description": "Emphasise feature edges."
+        },
+        "showDiagonals": {
+          "type": "boolean",
+          "description": "Draw face diagonals where they are defined."
+        }
+      }
+    },
+    "AppearancePatch": {
+      "description": "A partial appearance update. Omitted fields keep their current value.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "opacity": { "type": "number", "minimum": 0, "maximum": 1 },
+        "wireframe": { "type": "boolean" },
+        "showVertices": { "type": "boolean" },
+        "showEdges": { "type": "boolean" },
+        "showDiagonals": { "type": "boolean" }
+      }
+    },
+    "Transform": {
+      "description": "Placement in the scene. Position in millimetres, rotation in degrees, scale unitless.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["position", "rotation", "scale"],
+      "properties": {
+        "position": { "$ref": "#/$defs/Vec3" },
+        "rotation": { "$ref": "#/$defs/Vec3" },
+        "scale": { "$ref": "#/$defs/Vec3" }
+      }
+    },
+    "Vec3": {
+      "description": "Three numbers.",
+      "type": "array",
+      "minItems": 3,
+      "maxItems": 3,
+      "items": { "type": "number" }
+    }
+  }
+}

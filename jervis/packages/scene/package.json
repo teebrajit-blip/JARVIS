@@ -1,0 +1,17 @@
+{
+  "name": "@jervis/scene",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Scene document model, selectors, Immer patches and history stack.",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@jervis/geometry": "workspace:*",
+    "@jervis/schemas": "workspace:*",
+    "immer": "^11.2.14"
+  }
+}

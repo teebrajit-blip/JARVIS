@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://jervis.local/schemas/ipc/request.schema.json",
+  "title": "RequestEnvelope",
+  "description": "A request sent from the frontend (or any local client) to the core service over the token-secured WebSocket.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "method"],
+  "properties": {
+    "id": {
+      "type": "string",
+      "description": "Client-generated request id. Echoed back in the response."
+    },
+    "method": {
+      "type": "string",
+      "description": "Method name, e.g. \"ping\"."
+    },
+    "params": {
+      "type": "object",
+      "additionalProperties": true,
+      "description": "Method-specific parameters. Validated per method."
+    }
+  }
+}

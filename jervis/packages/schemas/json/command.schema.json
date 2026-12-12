@@ -1,0 +1,130 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://jervis.local/schemas/commands/command.schema.json",
+  "title": "CommandEnvelope",
+  "description": "A validated command envelope. AI never mutates the scene: it produces one of these, the Action Engine applies it, and the scene store records the patches.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "source", "actions"],
+  "properties": {
+    "schemaVersion": {
+      "type": "integer",
+      "const": 1,
+      "description": "Command schema version."
+    },
+    "source": {
+      "type": "string",
+      "enum": ["voice", "text", "gesture", "mouse", "ai"],
+      "description": "Where the command came from."
+    },
+    "sessionId": {
+      "type": "string",
+      "description": "Groups continuous input (a drag) into one history entry."
+    },
+    "rawText": {
+      "type": "string",
+      "description": "The original phrase, for labels and local logs. Never sent anywhere by itself."
+    },
+    "actions": {
+      "type": "array",
+      "minItems": 1,
+      "description": "One sentence may produce several steps, applied as one history entry.",
+      "items": { "$ref": "#/$defs/Action" }
+    }
+  },
+  "$defs": {
+    "Action": {
+      "description": "One command action. The type field discriminates the shape.",
+      "oneOf": [
+        { "$ref": "#/$defs/CreateObjectAction" },
+        { "$ref": "#/$defs/DeleteObjectAction" },
+        { "$ref": "#/$defs/SetParamsAction" },
+        { "$ref": "#/$defs/SetAppearanceAction" },
+        { "$ref": "#/$defs/UndoAction" },
+        { "$ref": "#/$defs/RedoAction" },
+        { "$ref": "#/$defs/ClarifyAction" }
+      ]
+    },
+    "TargetRef": {
+      "type": "string",
+      "description": "An object id, an object name, or a symbolic reference: $selected, $last, $all."
+    },
+    "CreateObjectAction": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "objectType"],
+      "properties": {
+        "type": { "type": "string", "enum": ["CREATE_OBJECT"], "description": "Action type." },
+        "objectType": { "type": "string", "description": "Registry type, e.g. cube or sphere." },
+        "name": { "type": "string", "description": "Optional explicit name; otherwise derived from the type." },
+        "params": {
+          "$ref": "https://jervis.local/schemas/scene/scene.schema.json#/$defs/ParamMap"
+        },
+        "appearance": {
+          "$ref": "https://jervis.local/schemas/scene/scene.schema.json#/$defs/AppearancePatch"
+        },
+        "transform": {
+          "$ref": "https://jervis.local/schemas/scene/scene.schema.json#/$defs/Transform"
+        }
+      }
+    },
+    "DeleteObjectAction": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "target"],
+      "properties": {
+        "type": { "type": "string", "enum": ["DELETE_OBJECT"], "description": "Action type." },
+        "target": { "$ref": "#/$defs/TargetRef" }
+      }
+    },
+    "SetParamsAction": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "target", "params"],
+      "properties": {
+        "type": { "type": "string", "enum": ["SET_PARAMS"], "description": "Action type." },
+        "target": { "$ref": "#/$defs/TargetRef" },
+        "params": {
+          "$ref": "https://jervis.local/schemas/scene/scene.schema.json#/$defs/ParamMap"
+        }
+      }
+    },
+    "SetAppearanceAction": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "target", "appearance"],
+      "properties": {
+        "type": { "type": "string", "enum": ["SET_APPEARANCE"], "description": "Action type." },
+        "target": { "$ref": "#/$defs/TargetRef" },
+        "appearance": {
+          "$ref": "https://jervis.local/schemas/scene/scene.schema.json#/$defs/AppearancePatch"
+        }
+      }
+    },
+    "UndoAction": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type"],
+      "properties": {
+        "type": { "type": "string", "enum": ["UNDO"], "description": "Undo the last history entry." }
+      }
+    },
+    "RedoAction": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type"],
+      "properties": {
+        "type": { "type": "string", "enum": ["REDO"], "description": "Redo the last undone entry." }
+      }
+    },
+    "ClarifyAction": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "question"],
+      "properties": {
+        "type": { "type": "string", "enum": ["CLARIFY"], "description": "Ask the user a question instead of guessing." },
+        "question": { "type": "string", "description": "The question to show or speak." }
+      }
+    }
+  }
+}

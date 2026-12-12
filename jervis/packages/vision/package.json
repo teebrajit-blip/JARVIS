@@ -1,0 +1,15 @@
+{
+  "name": "@jervis/vision",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "MediaPipe wrapper, landmark smoothing and pinch/palm detection.",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@jervis/interaction": "workspace:*"
+  }
+}

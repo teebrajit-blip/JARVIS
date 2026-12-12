@@ -1,0 +1,28 @@
+{
+  "name": "jervis",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Just an Extremely Responsive Virtual Intelligent System",
+  "type": "module",
+  "scripts": {
+    "codegen": "node tools/codegen/generate.mjs",
+    "dev": "node tools/dev.mjs",
+    "dev:web": "pnpm --filter @jervis/desktop dev",
+    "sidecar": "node tools/build-sidecar.mjs",
+    "tauri:dev": "node tools/build-sidecar.mjs && pnpm --filter @jervis/desktop tauri dev",
+    "tauri:build": "node tools/build-sidecar.mjs && pnpm --filter @jervis/desktop tauri build",
+    "core": "go -C core run -buildvcs=false ./cmd/jervis-core -dev -port 7900 -token dev-token",
+    "build": "pnpm --filter @jervis/desktop build",
+    "build:core": "go -C core build -buildvcs=false -o bin/jervis-core.exe ./cmd/jervis-core",
+    "typecheck": "pnpm -r --if-present typecheck",
+    "test": "vitest run && pnpm core:test",
+    "core:test": "go -C core test -buildvcs=false ./...",
+    "test:phase1": "node tools/verify-phase1.mjs",
+    "test:phase2": "vitest run packages/commands/src/acceptance.test.ts --reporter=verbose"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.2",
+    "vitest": "^3.2.7",
+    "ws": "^8.18.0"
+  }
+}

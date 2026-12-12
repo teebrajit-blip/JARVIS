@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://jervis.local/schemas/ipc/status.schema.json",
+  "title": "StatusData",
+  "description": "Payload of the event:status server event, sent once when a client connects.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["core", "version", "online", "startedAt"],
+  "properties": {
+    "core": {
+      "type": "string",
+      "description": "Core state, e.g. \"ready\"."
+    },
+    "version": {
+      "type": "string",
+      "description": "Core service version."
+    },
+    "online": {
+      "type": "boolean",
+      "description": "Whether online AI mode is currently available."
+    },
+    "startedAt": {
+      "type": "string",
+      "description": "Core start time in RFC 3339 format."
+    }
+  }
+}

@@ -1,0 +1,7 @@
+packages:
+  - "apps/*"
+  - "packages/*"
+
+# pnpm blocks lifecycle scripts by default; esbuild needs its platform binary.
+allowBuilds:
+  esbuild: true

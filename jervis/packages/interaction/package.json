@@ -1,0 +1,15 @@
+{
+  "name": "@jervis/interaction",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Input normalisation, ownership leases and the gesture state machine.",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@jervis/commands": "workspace:*"
+  }
+}

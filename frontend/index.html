@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AERIS | Personal AI</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <main class="shell">
+    <aside class="sidebar">
+      <div class="brand"><span class="brand-mark">A</span><span>AERIS</span></div>
+      <p class="eyebrow">PERSONAL INTELLIGENCE</p>
+      <nav aria-label="Primary navigation">
+        <button class="nav-item active" type="button" data-view="chat"><span>✦</span> Chat</button>
+        <button class="nav-item" type="button" data-view="memory" disabled><span>⌁</span> Memory</button>
+        <button class="nav-item" type="button" data-view="files" disabled><span>▧</span> Files</button>
+        <button class="nav-item" type="button" data-view="activity"><span>◷</span> Activity</button>
+      </nav>
+      <div class="sidebar-footer">
+        <span class="status-dot"></span>
+        <span>Local core online</span>
+        <button id="stop-btn" class="stop-btn" type="button" title="Stop AERIS — cancel all queued actions">⏹ STOP</button>
+      </div>
+    </aside>
+
+    <!-- ── Chat view ─────────────────────────────────────────────────────── -->
+    <section class="workspace" id="view-chat">
+      <header class="topbar">
+        <div><p class="eyebrow">CONVERSATION 001</p><h1>Good to see you.</h1></div>
+        <div class="signal"><span class="signal-dot"></span><span id="mode-label">DEMO MODE</span></div>
+      </header>
+
+      <div id="messages" class="messages" aria-live="polite">
+        <article class="message assistant-message intro-message">
+          <div class="avatar">A</div>
+          <div><p class="message-label">AERIS <span>NOW</span></p><p>I'm here and ready. Ask me anything, or use this space to shape what your assistant becomes.</p></div>
+        </article>
+      </div>
+
+      <form id="chat-form" class="composer">
+        <textarea id="message-input" rows="1" maxlength="4000" placeholder="Ask AERIS anything..." aria-label="Message AERIS"></textarea>
+        <div class="composer-footer"><span>ENTER to send · SHIFT + ENTER for a new line</span><button id="send-button" type="submit" aria-label="Send message">↗</button></div>
+      </form>
+    </section>
+
+    <!-- ── Activity view ─────────────────────────────────────────────────── -->
+    <section class="workspace hidden" id="view-activity">
+      <header class="topbar">
+        <div><p class="eyebrow">AUDIT LOG</p><h1>Activity</h1></div>
+        <div class="signal">
+          <button id="refresh-activity" class="refresh-btn" type="button">↺ Refresh</button>
+        </div>
+      </header>
+      <div id="activity-list" class="activity-list" aria-live="polite">
+        <p class="activity-empty">No activity recorded yet.</p>
+      </div>
+    </section>
+  </main>
+
+  <!-- ── Confirmation Modal ─────────────────────────────────────────────── -->
+  <div id="confirm-overlay" class="confirm-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="confirm-title">
+    <div id="confirm-dialog" class="confirm-dialog">
+      <div class="confirm-header">
+        <span id="confirm-icon" class="confirm-icon">⚠️</span>
+        <span id="confirm-title" class="confirm-title">AERIS CONFIRMATION</span>
+      </div>
+      <div class="confirm-body">
+        <div class="confirm-row"><span class="confirm-label">Action</span><span id="cd-action" class="confirm-value"></span></div>
+        <div class="confirm-row"><span class="confirm-label">Target</span><span id="cd-target" class="confirm-value mono"></span></div>
+        <div class="confirm-row"><span class="confirm-label">Reason</span><span id="cd-reason" class="confirm-value"></span></div>
+        <div class="confirm-row"><span class="confirm-label">Risk</span><span id="cd-level" class="confirm-badge"></span></div>
+      </div>
+      <div class="confirm-footer">
+        <button id="confirm-deny"  class="btn-cancel" type="button">Cancel</button>
+        <button id="confirm-allow" class="btn-allow"  type="button">Allow</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>
