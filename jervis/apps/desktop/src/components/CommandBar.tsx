@@ -13,7 +13,7 @@ const SUGGESTIONS = [
 ];
 
 export function CommandBar() {
-  const run = useSceneStore((state) => state.run);
+  const runCommand = useSceneStore((state) => state.runCommand);
   const undo = useSceneStore((state) => state.undo);
   const redo = useSceneStore((state) => state.redo);
   const canUndo = useSceneStore((state) => state.canUndo);
@@ -48,7 +48,7 @@ export function CommandBar() {
 
   function submit() {
     if (!text.trim()) return;
-    run(text);
+    void runCommand(text, "text");
     setText("");
   }
 
@@ -107,14 +107,14 @@ export function CommandBar() {
 
       <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 px-1 text-[11px]">
         <span className={cn("truncate", lastError ? "text-bad" : lastMessage ? "text-ok" : "text-dim")}>
-          {lastError ?? lastMessage ?? "Local grammar · offline · every change undoable"}
+          {lastError ?? lastMessage ?? "Local grammar first · online AI fallback only when enabled · every change undoable"}
         </span>
         <span className="text-line-2">·</span>
         {SUGGESTIONS.map((suggestion) => (
           <button
             key={suggestion}
             type="button"
-            onClick={() => run(suggestion)}
+            onClick={() => void runCommand(suggestion, "text")}
             className="rounded-full border border-line px-2 py-0.5 font-mono text-[10px] text-muted transition hover:border-accent/40 hover:text-ink"
           >
             {suggestion}

@@ -1,11 +1,12 @@
 // The object registry: the single place that defines which object types exist,
-// their stored parameters and their capabilities.
+// their stored parameters, capabilities, equations and generators.
 //
-// Phase 2 stores parametric definitions only. Phase 3 adds `generate(params)`
-// and tessellation parameters (`uSegments`, ...) to this same registry, so the
-// grammar, the properties panel and the Gemini prompt keep one source of truth.
+// The metadata lives in registry.json so the TypeScript registry, the Gemini
+// prompt and the offline equation explanations all read the same source. The
+// codegen script copies it to the Go core; tests keep the two sides aligned.
 import type { ParamMap } from "@jervis/schemas";
 
+import registryData from "./registry.json";
 import {
   coneMesh,
   cubeMesh,
@@ -40,6 +41,11 @@ export interface ObjectCapabilities {
   orientable: boolean;
 }
 
+export interface EquationSpec {
+  label: string;
+  latex: string;
+}
+
 export interface ObjectTypeSpec {
   type: string;
   label: string;
@@ -57,118 +63,36 @@ export interface ObjectTypeSpec {
    * resolutions. Generators also accept the counts for tests.
    */
   tessellation: { uSegments: number; vSegments: number };
+  /** Offline explanation returned by EXPLAIN_OBJECT without AI. */
+  explanation: string;
+  /** Offline LaTeX equations returned by SHOW_EQUATIONS without AI. */
+  equations: readonly EquationSpec[];
   /** Pure generator, in millimetres. Every registry type must render. */
   generate: (params: NumericParams) => IndexedMesh;
 }
 
-const NO_DIAGONALS: ObjectCapabilities = {
-  faceDiagonals: false,
-  bodyDiagonals: false,
-  quadDiagonals: false,
-  orientable: true,
+type RegistryEntry = Omit<ObjectTypeSpec, "generate">;
+
+const GENERATORS: Readonly<Record<string, ObjectTypeSpec["generate"]>> = {
+  cube: cubeMesh,
+  sphere: sphereMesh,
+  cylinder: cylinderMesh,
+  cone: coneMesh,
+  torus: torusMesh,
+  mobius: mobiusMesh,
+  pentagon: pentagonMesh,
 };
 
-function length(min: number, max: number, value: number, keywords: readonly string[]): ParamSpec {
-  return { min, max, default: value, keywords };
+const SPECS: Record<string, ObjectTypeSpec> = {};
+for (const [key, entry] of Object.entries(
+  registryData as unknown as Record<string, RegistryEntry>,
+)) {
+  const generate = GENERATORS[entry.type];
+  if (!generate) throw new Error(`registry: no generator registered for ${entry.type}`);
+  SPECS[key] = { ...entry, generate };
 }
 
-export const OBJECT_TYPES: Readonly<Record<string, ObjectTypeSpec>> = {
-  cube: {
-    type: "cube",
-    label: "Cube",
-    dimension: 3,
-    synonyms: ["cube", "box", "square box"],
-    params: {
-      sideLength: length(1, 10_000, 50, ["side length", "side", "edge length", "edge"]),
-    },
-    capabilities: { ...NO_DIAGONALS, faceDiagonals: true, bodyDiagonals: true },
-    shading: "flat",
-    tessellation: { uSegments: 1, vSegments: 1 },
-    generate: cubeMesh,
-  },
-  sphere: {
-    type: "sphere",
-    label: "Sphere",
-    dimension: 3,
-    synonyms: ["sphere", "ball", "globe"],
-    params: {
-      radius: length(1, 5_000, 30, ["radius"]),
-    },
-    capabilities: { ...NO_DIAGONALS },
-    shading: "smooth",
-    tessellation: { uSegments: 48, vSegments: 24 },
-    generate: sphereMesh,
-  },
-  cylinder: {
-    type: "cylinder",
-    label: "Cylinder",
-    dimension: 3,
-    synonyms: ["cylinder"],
-    params: {
-      radius: length(1, 5_000, 25, ["radius"]),
-      height: length(1, 10_000, 60, ["height", "tall"]),
-    },
-    capabilities: { ...NO_DIAGONALS },
-    shading: "flat",
-    tessellation: { uSegments: 64, vSegments: 1 },
-    generate: cylinderMesh,
-  },
-  cone: {
-    type: "cone",
-    label: "Cone",
-    dimension: 3,
-    synonyms: ["cone"],
-    params: {
-      radius: length(1, 5_000, 25, ["radius"]),
-      height: length(1, 10_000, 60, ["height", "tall"]),
-    },
-    capabilities: { ...NO_DIAGONALS },
-    shading: "flat",
-    tessellation: { uSegments: 64, vSegments: 1 },
-    generate: coneMesh,
-  },
-  torus: {
-    type: "torus",
-    label: "Torus",
-    dimension: 3,
-    synonyms: ["torus", "donut", "doughnut", "ring"],
-    params: {
-      radius: length(5, 5_000, 40, ["radius"]),
-      tubeRadius: length(1, 2_500, 12, ["tube radius", "tube", "thickness"]),
-    },
-    capabilities: { ...NO_DIAGONALS, quadDiagonals: true },
-    shading: "smooth",
-    tessellation: { uSegments: 64, vSegments: 24 },
-    generate: torusMesh,
-  },
-  mobius: {
-    type: "mobius",
-    label: "Möbius band",
-    dimension: 3,
-    synonyms: ["mobius band", "mobius strip", "mobius", "moebius"],
-    params: {
-      width: length(1, 5_000, 40, ["width", "wide"]),
-      radius: length(1, 5_000, 20, ["radius"]),
-    },
-    capabilities: { ...NO_DIAGONALS, quadDiagonals: true, orientable: false },
-    shading: "flat",
-    tessellation: { uSegments: 96, vSegments: 8 },
-    generate: mobiusMesh,
-  },
-  pentagon: {
-    type: "pentagon",
-    label: "Pentagon",
-    dimension: 2,
-    synonyms: ["pentagon"],
-    params: {
-      sideLength: length(1, 10_000, 40, ["side length", "side", "edge length", "edge"]),
-    },
-    capabilities: { ...NO_DIAGONALS, faceDiagonals: true },
-    shading: "flat",
-    tessellation: { uSegments: 5, vSegments: 1 },
-    generate: pentagonMesh,
-  },
-};
+export const OBJECT_TYPES: Readonly<Record<string, ObjectTypeSpec>> = SPECS;
 
 export function objectType(type: string): ObjectTypeSpec | undefined {
   return OBJECT_TYPES[type];

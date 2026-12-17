@@ -1,0 +1,120 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://jervis.local/schemas/ipc/ai.schema.json",
+  "title": "AiInterpretParams",
+  "description": "Parameters for ai.interpret. Only command text and a bounded scene summary leave the machine, and only while online AI is enabled.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["text", "sceneSummary"],
+  "properties": {
+    "text": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 2000,
+      "description": "The unmatched command text from the user."
+    },
+    "sceneSummary": {
+      "type": "string",
+      "minLength": 2,
+      "maxLength": 2048,
+      "description": "Compact JSON summary of objects, key params, selection and mode. Never contains vertices or indices."
+    }
+  },
+  "$defs": {
+    "AiInterpretResult": {
+      "title": "AiInterpretResult",
+      "description": "Result of ai.interpret. Commands are always re-validated by the frontend; statuses other than ok degrade to offline commands.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schemaVersion", "status", "message"],
+      "properties": {
+        "schemaVersion": {
+          "type": "integer",
+          "const": 1,
+          "description": "AI result schema version."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["ok", "disabled", "unavailable", "invalid"],
+          "description": "outcome category: ok carries commands, the others explain the offline fallback."
+        },
+        "commands": {
+          "type": "object",
+          "additionalProperties": true,
+          "description": "A CommandEnvelope validated by the core; the frontend validates it again against the command schema."
+        },
+        "message": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Short user-facing message; never a raw stack trace."
+        }
+      }
+    },
+    "AiLogEntry": {
+      "title": "AiLogEntry",
+      "description": "One local audit row of what was sent to Gemini and what came back. Never contains API keys.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "at", "text", "sceneSummary", "status"],
+      "properties": {
+        "id": {
+          "type": "integer",
+          "description": "Monotonic local audit row id."
+        },
+        "at": {
+          "type": "string",
+          "description": "Attempt time in RFC 3339 format."
+        },
+        "text": {
+          "type": "string",
+          "description": "Command text sent to the provider."
+        },
+        "sceneSummary": {
+          "type": "string",
+          "description": "Scene summary sent to the provider."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["ok", "disabled", "unavailable", "invalid"],
+          "description": "Outcome of the attempt."
+        },
+        "rawOutput": {
+          "type": "string",
+          "description": "Raw provider output, kept locally for rejected or accepted responses."
+        },
+        "message": {
+          "type": "string",
+          "description": "Short message shown to the user."
+        }
+      }
+    },
+    "AiLogParams": {
+      "title": "AiLogParams",
+      "description": "Parameters for ai.log.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50,
+          "description": "Maximum recent entries to return; defaults to 20."
+        }
+      }
+    },
+    "AiLogResult": {
+      "title": "AiLogResult",
+      "description": "Result of ai.log: newest local AI audit entries first.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["entries"],
+      "properties": {
+        "entries": {
+          "type": "array",
+          "description": "Newest first.",
+          "items": { "$ref": "#/$defs/AiLogEntry" }
+        }
+      }
+    }
+  }
+}

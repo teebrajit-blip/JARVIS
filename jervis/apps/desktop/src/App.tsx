@@ -4,6 +4,7 @@ import { AssistantSettings } from "./components/AssistantSettings";
 import { CommandBar } from "./components/CommandBar";
 import { IpcContract } from "./components/IpcContract";
 import { LogConsole } from "./components/LogConsole";
+import { MathExplanation } from "./components/MathExplanation";
 import { PingPanel } from "./components/PingPanel";
 import { ProjectPanel } from "./components/ProjectPanel";
 import { PropertiesPanel } from "./components/PropertiesPanel";
@@ -106,6 +107,7 @@ export default function App() {
 
       <main className="grid min-h-0 flex-1 auto-rows-max grid-cols-1 content-start gap-4 overflow-y-auto px-6 py-5 lg:grid-cols-3">
         <div className="flex min-h-0 flex-col gap-4 lg:col-span-2">
+          <MathExplanation />
           <Viewport />
           <ScenePanel />
           <LogConsole />

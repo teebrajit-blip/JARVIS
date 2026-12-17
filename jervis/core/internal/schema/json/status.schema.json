@@ -17,7 +17,16 @@
     },
     "online": {
       "type": "boolean",
-      "description": "Whether online AI mode is currently available."
+      "description": "Whether online AI is effectively available right now (enabled, configured and circuit closed)."
+    },
+    "aiEnabled": {
+      "type": "boolean",
+      "description": "Whether the user has enabled online AI in settings."
+    },
+    "aiStatus": {
+      "type": "string",
+      "enum": ["disabled", "ready", "offline"],
+      "description": "Online AI availability: disabled by setting, ready, or temporarily offline (circuit open or unconfigured)."
     },
     "startedAt": {
       "type": "string",

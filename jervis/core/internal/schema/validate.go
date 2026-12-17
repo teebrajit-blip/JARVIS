@@ -7,6 +7,8 @@ import (
 	"embed"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"strings"
 	"sync"
 
 	"github.com/santhosh-tekuri/jsonschema/v5"
@@ -29,6 +31,14 @@ var (
 	sceneOnce   sync.Once
 	sceneSchema *jsonschema.Schema
 	sceneErr    error
+
+	commandOnce   sync.Once
+	commandSchema *jsonschema.Schema
+	commandErr    error
+
+	aiParamsOnce   sync.Once
+	aiParamsSchema *jsonschema.Schema
+	aiParamsErr    error
 )
 
 func compileFile(path string) (*jsonschema.Schema, error) {
@@ -37,6 +47,16 @@ func compileFile(path string) (*jsonschema.Schema, error) {
 		return nil, err
 	}
 	compiler := jsonschema.NewCompiler()
+	// Schemas may reference shared definitions by their absolute $id, for
+	// example the command schema referencing scene $defs. Register the other
+	// embedded schemas under those ids so no network loader is ever needed.
+	sceneRaw, err := schemaFiles.ReadFile("json/scene.schema.json")
+	if err != nil {
+		return nil, err
+	}
+	if err := compiler.AddResource("https://jervis.local/schemas/scene/scene.schema.json", bytes.NewReader(sceneRaw)); err != nil {
+		return nil, err
+	}
 	if err := compiler.AddResource(path, bytes.NewReader(raw)); err != nil {
 		return nil, err
 	}
@@ -101,6 +121,101 @@ func ValidateProject(data []byte) error {
 		return errors.New("project is missing a scene")
 	}
 	return sceneSchema.Validate(scene)
+}
+
+// CommandSchemaJSON returns the command JSON Schema used both for validation
+// and as Gemini's structured-output schema. It is bundled with the scene
+// definitions it references so the JSON sent to a provider is self-contained
+// and never asks the provider to fetch a jervis.local URL.
+func CommandSchemaJSON() ([]byte, error) {
+	commandRaw, err := schemaFiles.ReadFile("json/command.schema.json")
+	if err != nil {
+		return nil, err
+	}
+	sceneRaw, err := schemaFiles.ReadFile("json/scene.schema.json")
+	if err != nil {
+		return nil, err
+	}
+	var commandDoc, sceneDoc map[string]any
+	if err := json.Unmarshal(commandRaw, &commandDoc); err != nil {
+		return nil, err
+	}
+	if err := json.Unmarshal(sceneRaw, &sceneDoc); err != nil {
+		return nil, err
+	}
+	commandDefs, ok := commandDoc["$defs"].(map[string]any)
+	if !ok {
+		return nil, errors.New("command schema is missing $defs")
+	}
+	sceneDefs, ok := sceneDoc["$defs"].(map[string]any)
+	if !ok {
+		return nil, errors.New("scene schema is missing $defs")
+	}
+	const scenePrefix = "https://jervis.local/schemas/scene/scene.schema.json#/$defs/"
+	var rewrite func(value any) error
+	rewrite = func(value any) error {
+		switch node := value.(type) {
+		case map[string]any:
+			if ref, ok := node["$ref"].(string); ok {
+				if name, found := strings.CutPrefix(ref, scenePrefix); found {
+					node["$ref"] = "#/$defs/" + name
+				}
+			}
+			for _, child := range node {
+				if err := rewrite(child); err != nil {
+					return err
+				}
+			}
+		case []any:
+			for _, child := range node {
+				if err := rewrite(child); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	}
+	if err := rewrite(commandDoc); err != nil {
+		return nil, err
+	}
+	for name, definition := range sceneDefs {
+		if _, exists := commandDefs[name]; exists {
+			return nil, fmt.Errorf("command and scene schemas both define %s", name)
+		}
+		commandDefs[name] = definition
+	}
+	return json.MarshalIndent(commandDoc, "", "  ")
+}
+
+// ValidateCommand checks a command envelope, including AI output, against
+// command.schema.json before it may reach the Action Engine.
+func ValidateCommand(data []byte) error {
+	commandOnce.Do(func() {
+		commandSchema, commandErr = compileFile("json/command.schema.json")
+	})
+	if commandErr != nil {
+		return commandErr
+	}
+	var value any
+	if err := json.Unmarshal(data, &value); err != nil {
+		return err
+	}
+	return commandSchema.Validate(value)
+}
+
+// ValidateAIInterpretParams checks the ai.interpret request payload.
+func ValidateAIInterpretParams(data []byte) error {
+	aiParamsOnce.Do(func() {
+		aiParamsSchema, aiParamsErr = compileFile("json/ai.schema.json")
+	})
+	if aiParamsErr != nil {
+		return aiParamsErr
+	}
+	var value any
+	if err := json.Unmarshal(data, &value); err != nil {
+		return err
+	}
+	return aiParamsSchema.Validate(value)
 }
 
 // ErrNotImplemented is returned by phase-1 placeholders.

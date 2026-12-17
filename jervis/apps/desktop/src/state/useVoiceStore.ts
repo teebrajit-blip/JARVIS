@@ -127,7 +127,8 @@ export const useVoiceStore = create<VoiceUiState>((set, get) => {
       return;
     }
     try {
-      const raw = await useCoreStore.getState().call("voice.speak", { text: clean });
+      const speakable = clean.length > 600 ? `${clean.slice(0, 599)}…` : clean;
+      const raw = await useCoreStore.getState().call("voice.speak", { text: speakable });
       const result = VoiceSpeakResultSchema.parse(raw);
       sync(result.state);
       if (!result.queued && result.reason) set({ error: result.reason });
@@ -168,11 +169,11 @@ export const useVoiceStore = create<VoiceUiState>((set, get) => {
         return;
       case "help":
         await say(
-          "Try “create a Möbius band”, “make it transparent”, “show diagonals”, “save this creation”, or “undo”.",
+          "Try “create a Möbius band”, “make it transparent”, “show diagonals”, “explain the cube”, “show equations for a sphere”, “save this creation”, or “undo”.",
         );
         return;
       case "command": {
-        const outcome = useSceneStore.getState().run(intent.text, "voice");
+        const outcome = await useSceneStore.getState().runCommand(intent.text, "voice");
         await say(outcome.message);
         return;
       }

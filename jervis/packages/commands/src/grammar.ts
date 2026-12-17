@@ -18,6 +18,9 @@ const DELETE = /^(?:delete|remove|erase|get rid of)\b\s*(.*)$/;
 const ROTATE = /^(?:rotate|turn|spin|twist)\b\s*(.*)$/;
 const SCALE = /^(?:scale|enlarge|shrink|magnify)\b\s*(.*)$/;
 const MOVE = /^(?:move|translate|shift|nudge)\b\s*(.*)$/;
+const EQUATIONS =
+  /^(?:(?:show|give|list)\s+(?:me\s+)?(?:the\s+)?(?:equations?|formulas?)|what(?:'s| are)\s+(?:the\s+)?(?:equations?|formulas?)|(?:the\s+)?(?:equations?|formulas?))(?:\s+(?:for|of))?\s*(.*)$/;
+const EXPLAIN = /^(?:explain|describe|tell me about|what(?:'s| is))\b\s*(.*)$/;
 
 /**
  * The local grammar: deterministic, offline, and fast.
@@ -38,6 +41,15 @@ export function parseLocalCommand(input: string): CommandEnvelope | null {
   }
   if (REDO.test(text)) {
     return envelope(raw, [{ type: "REDO" }]);
+  }
+
+  // Explanations and equations run offline from the registry. They never
+  // change the scene, so they are safe to recognise before any edit verbs.
+  if (EQUATIONS.test(text)) {
+    return envelope(raw, [{ type: "SHOW_EQUATIONS", target: targetFor(text) }]);
+  }
+  if (EXPLAIN.test(text)) {
+    return envelope(raw, [{ type: "EXPLAIN_OBJECT", target: targetFor(text) }]);
   }
 
   // Creation must be recognised before appearance changes so "create a

@@ -2,6 +2,7 @@ import {
   applyCommand,
   parseLocalCommand,
   type CommandOutcome,
+  type Explanation,
 } from "@jervis/commands";
 import {
   createSceneDocument,
@@ -12,6 +13,15 @@ import {
 } from "@jervis/scene";
 import type { Action, CommandEnvelope } from "@jervis/schemas";
 import { create } from "zustand";
+
+import {
+  AI_INVALID_MESSAGE,
+  AI_OFFLINE_NO_MATCH_MESSAGE,
+  AI_UNAVAILABLE_MESSAGE,
+  requestOnlineInterpretation,
+} from "../lib/aiRouter";
+import { buildSceneSummary } from "../lib/sceneSummary";
+import { useCoreStore } from "./useCoreStore";
 
 export interface CommandLogEntry {
   id: number;
@@ -45,15 +55,21 @@ interface SceneUiState {
   /** Newest first. */
   history: HistoryEntry[];
   commandLog: CommandLogEntry[];
+  /** Last EXPLAIN_OBJECT / SHOW_EQUATIONS result, rendered with KaTeX. */
+  explanation: Explanation | null;
   lastMessage: string | null;
   lastError: string | null;
+  /** Deterministic local grammar only; fast and offline. */
   run: (text: string, source?: CommandSource) => CommandOutcome;
+  /** Full router: local grammar first, then online AI when enabled. */
+  runCommand: (text: string, source?: CommandSource) => Promise<CommandOutcome>;
   /** UI editors (properties panel, pointer drags) go through the same engine. */
   dispatch: (actions: Action[], options?: DispatchOptions) => CommandOutcome;
   undo: () => void;
   redo: () => void;
   select: (id: string, additive?: boolean) => void;
   clearSelection: () => void;
+  clearExplanation: () => void;
   /** Open a project: replaces the document and resets history. */
   loadDocument: (document: SceneDocument) => void;
   /** Rename the scene through the command store so it stays undoable. */
@@ -78,17 +94,6 @@ function snapshot() {
   };
 }
 
-function noMatch(text: string): CommandOutcome {
-  return {
-    ok: false,
-    label: text,
-    entry: null,
-    createdIds: [],
-    questions: [],
-    message: `No local match for “${text}”. Online AI fallback arrives in phase 8.`,
-  };
-}
-
 export const useSceneStore = create<SceneUiState>((set, get) => {
   scene.subscribe(() => {
     set((state) => ({ ...snapshot(), version: state.version + 1 }));
@@ -108,44 +113,96 @@ export const useSceneStore = create<SceneUiState>((set, get) => {
       ].slice(-50),
       lastMessage: outcome.ok ? outcome.message : null,
       lastError: outcome.ok ? null : outcome.message,
+      ...(outcome.explanation ? { explanation: outcome.explanation } : {}),
     }));
+  };
+
+  const emptyOutcome = (): CommandOutcome => {
+    const outcome: CommandOutcome = {
+      ok: false,
+      label: "",
+      entry: null,
+      createdIds: [],
+      questions: [],
+      message: "Type a command first.",
+    };
+    record("", outcome);
+    return outcome;
+  };
+
+  const applyLocal = (trimmed: string, source: CommandSource): CommandOutcome | null => {
+    const command = parseLocalCommand(trimmed);
+    if (!command) return null;
+    const outcome = applyCommand(scene, source === "text" ? command : { ...command, source });
+    record(trimmed, outcome);
+    return outcome;
+  };
+
+  const noMatch = (trimmed: string): CommandOutcome => {
+    const outcome: CommandOutcome = {
+      ok: false,
+      label: trimmed,
+      entry: null,
+      createdIds: [],
+      questions: [],
+      message: AI_OFFLINE_NO_MATCH_MESSAGE,
+    };
+    record(trimmed, outcome);
+    return outcome;
   };
 
   return {
     ...snapshot(),
     version: 0,
     commandLog: [],
+    explanation: null,
     lastMessage: null,
     lastError: null,
 
     run: (text, source = "text") => {
       const trimmed = text.trim();
-      if (!trimmed) {
-        const outcome: CommandOutcome = {
-          ok: false,
-          label: "",
-          entry: null,
-          createdIds: [],
-          questions: [],
-          message: "Type a command first.",
-        };
-        record(trimmed, outcome);
-        return outcome;
-      }
+      if (!trimmed) return emptyOutcome();
+      return applyLocal(trimmed, source) ?? noMatch(trimmed);
+    },
 
-      const command = parseLocalCommand(trimmed);
-      if (!command) {
-        const outcome = noMatch(trimmed);
-        record(trimmed, outcome);
-        return outcome;
-      }
+    runCommand: async (text, source = "text") => {
+      const trimmed = text.trim();
+      if (!trimmed) return emptyOutcome();
 
-      // The grammar labels everything "text"; the source only changes for
-      // pointer/gesture/AI callers, which arrive in later phases.
-      const outcome = applyCommand(
-        scene,
-        source === "text" ? command : { ...command, source },
+      // Local grammar always wins and never touches the network.
+      const local = applyLocal(trimmed, source);
+      if (local) return local;
+
+      if (!useCoreStore.getState().aiEnabled) return noMatch(trimmed);
+
+      // Online fallback: send only the command text and a bounded summary.
+      set({ lastError: null, lastMessage: "Asking online AI…" });
+      const summary = buildSceneSummary(scene.document, scene.selection, "create");
+      const interpreted = await requestOnlineInterpretation(
+        (method, params) => useCoreStore.getState().call(method, params),
+        trimmed,
+        summary,
       );
+
+      if (interpreted.status === "ok" && interpreted.commands) {
+        const command: CommandEnvelope = {
+          ...interpreted.commands,
+          source: "ai",
+          rawText: interpreted.commands.rawText?.trim() || trimmed,
+        };
+        const outcome = applyCommand(scene, command);
+        record(trimmed, outcome);
+        return outcome;
+      }
+
+      const outcome: CommandOutcome = {
+        ok: false,
+        label: trimmed,
+        entry: null,
+        createdIds: [],
+        questions: [],
+        message: interpreted.message || AI_UNAVAILABLE_MESSAGE,
+      };
       record(trimmed, outcome);
       return outcome;
     },
@@ -165,17 +222,18 @@ export const useSceneStore = create<SceneUiState>((set, get) => {
         set({
           lastMessage: outcome.ok ? outcome.message : null,
           lastError: outcome.ok ? null : outcome.message,
+          ...(outcome.explanation ? { explanation: outcome.explanation } : {}),
         });
       }
       return outcome;
     },
 
     undo: () => {
-      get().run("undo");
+      void get().runCommand("undo");
     },
 
     redo: () => {
-      get().run("redo");
+      void get().runCommand("redo");
     },
 
     select: (id, additive = false) => {
@@ -185,9 +243,17 @@ export const useSceneStore = create<SceneUiState>((set, get) => {
 
     clearSelection: () => scene.select([]),
 
+    clearExplanation: () => set({ explanation: null }),
+
     loadDocument: (document) => {
       scene.load(document);
-      set((state) => ({ ...snapshot(), version: state.version + 1 }));
+      set((state) => ({
+        ...snapshot(),
+        version: state.version + 1,
+        explanation: null,
+        lastMessage: null,
+        lastError: null,
+      }));
     },
 
     renameScene: (name) => {
@@ -206,6 +272,12 @@ export const useSceneStore = create<SceneUiState>((set, get) => {
 /** Test helper: replace the scene with an empty document. */
 export function resetScene(): void {
   scene.load(createSceneDocument());
+  useSceneStore.setState({
+    explanation: null,
+    commandLog: [],
+    lastMessage: null,
+    lastError: null,
+  });
 }
 
 function labelForActions(actions: Action[]): string {
@@ -230,7 +302,14 @@ function labelForActions(actions: Action[]): string {
       return "Undo";
     case "REDO":
       return "Redo";
+    case "EXPLAIN_OBJECT":
+      return "Explain object";
+    case "SHOW_EQUATIONS":
+      return "Show equations";
     case "CLARIFY":
       return "Clarify";
   }
 }
+
+// Keep the constant referenced in one place for tests and future callers.
+export { AI_INVALID_MESSAGE };

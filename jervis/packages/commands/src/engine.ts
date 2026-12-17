@@ -20,9 +20,11 @@ import {
   type Action,
   type AppearancePatch,
   type CommandEnvelope,
+  type ExplainObjectAction,
   type ParamMap,
   type SceneDocument,
   type SceneObject,
+  type ShowEquationsAction,
   type Transform,
   type TransformAction,
   type Vec3,
@@ -50,6 +52,23 @@ export class CommandError extends Error {
   }
 }
 
+export interface ExplanationEquation {
+  /** Optional display label from the registry; AI equations may omit it. */
+  label?: string;
+  /** LaTeX rendered with KaTeX in the UI. */
+  latex: string;
+}
+
+/** A read-only explanation or equation list produced by an action. */
+export interface Explanation {
+  kind: "explain" | "equations";
+  /** Name of the object explained. */
+  target: string;
+  /** Plain-language introduction; also spoken and stored in the command log. */
+  text: string;
+  equations: ExplanationEquation[];
+}
+
 export interface CommandOutcome {
   ok: boolean;
   /** Human-facing label recorded in history. */
@@ -58,6 +77,8 @@ export interface CommandOutcome {
   entry: HistoryEntry | null;
   createdIds: string[];
   questions: string[];
+  /** Set for EXPLAIN_OBJECT / SHOW_EQUATIONS; never changes the scene or history. */
+  explanation?: Explanation;
   /** One line the UI can show verbatim. */
   message: string;
 }
@@ -97,6 +118,7 @@ export function applyCommand(store: SceneStore, input: CommandEnvelope): Command
   };
   const notes: string[] = [];
   const questions: string[] = [];
+  let lastExplanation: Explanation | undefined;
   const pending: Action[] = [];
   let entry: HistoryEntry | null = null;
 
@@ -150,6 +172,14 @@ export function applyCommand(store: SceneStore, input: CommandEnvelope): Command
           notes.push(action.question);
           break;
         }
+        case "EXPLAIN_OBJECT":
+        case "SHOW_EQUATIONS": {
+          flush();
+          const explained = explainAction(store.document, action, context.selection);
+          lastExplanation = explained.explanation;
+          notes.push(explained.note);
+          break;
+        }
         default: {
           pending.push(action);
         }
@@ -173,6 +203,7 @@ export function applyCommand(store: SceneStore, input: CommandEnvelope): Command
     entry,
     createdIds: context.createdIds,
     questions,
+    ...(lastExplanation ? { explanation: lastExplanation } : {}),
     message,
   };
 }
@@ -208,9 +239,71 @@ function labelForAction(action: Action): string {
       return "Undo";
     case "REDO":
       return "Redo";
+    case "EXPLAIN_OBJECT":
+      return "Explain object";
+    case "SHOW_EQUATIONS":
+      return "Show equations";
     case "CLARIFY":
       return "Clarify";
   }
+}
+
+type ExplanationAction = ExplainObjectAction | ShowEquationsAction;
+
+/**
+ * Explain or show equations for exactly one object. AI-supplied text and
+ * LaTeX are honoured when present; missing fields fall back to the built-in
+ * registry so common explanations work completely offline.
+ */
+function explainAction(
+  document: SceneDocument,
+  action: ExplanationAction,
+  selection: readonly string[],
+): { explanation: Explanation; note: string } {
+  const indexes = resolveIndexes(document, action.target, selection);
+  if (indexes.length !== 1) {
+    throw new CommandError("Explanations need exactly one target object.", "ambiguous");
+  }
+  const object = document.objects[indexes[0]];
+  const spec = objectType(object.type);
+
+  const providedText = action.text?.trim();
+  const providedLatex: ExplanationEquation[] = (action.latex ?? [])
+    .map((latex) => latex.trim())
+    .filter((latex) => latex.length > 0)
+    .map((latex) => ({ latex }));
+  const builtIn: ExplanationEquation[] = (spec?.equations ?? []).map((equation) => ({
+    label: equation.label,
+    latex: equation.latex,
+  }));
+
+  if (action.type === "EXPLAIN_OBJECT") {
+    const text =
+      providedText ||
+      spec?.explanation ||
+      `No built-in explanation is available for “${object.type}”.`;
+    return {
+      explanation: {
+        kind: "explain",
+        target: object.name,
+        text,
+        equations: providedLatex.length > 0 ? providedLatex : builtIn,
+      },
+      note: text,
+    };
+  }
+
+  const text = providedText || `Equations for ${object.name}:`;
+  const equations: ExplanationEquation[] =
+    providedLatex.length > 0 ? providedLatex : builtIn;
+  const labels = equations
+    .map((equation) => equation.label)
+    .filter((label): label is string => Boolean(label));
+  const note = labels.length > 0 ? `${text} ${labels.join(", ")}.` : text;
+  return {
+    explanation: { kind: "equations", target: object.name, text, equations },
+    note,
+  };
 }
 
 function applyAction(draft: SceneDocument, action: Action, context: TxContext): void {
@@ -326,6 +419,8 @@ function applyAction(draft: SceneDocument, action: Action, context: TxContext): 
     case "UNDO":
     case "REDO":
     case "CLARIFY":
+    case "EXPLAIN_OBJECT":
+    case "SHOW_EQUATIONS":
       // Handled by applyCommand, or impossible for read-only actions.
       return;
   }

@@ -1,6 +1,9 @@
 import { useEffect, useState } from "react";
 
+import { AiLogResultSchema, type AiLogEntry } from "@jervis/schemas";
+
 import { cn } from "../lib/cn";
+import { useCoreStore } from "../state/useCoreStore";
 import { useVoiceStore } from "../state/useVoiceStore";
 
 function Toggle({
@@ -45,6 +48,94 @@ function Toggle({
   );
 }
 
+function AiLogPanel() {
+  const [entries, setEntries] = useState<AiLogEntry[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const raw = await useCoreStore.getState().call("ai.log", { limit: 10 });
+      const result = AiLogResultSchema.parse(raw);
+      setEntries(result.entries);
+    } catch {
+      setError("Could not read the local AI log.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    void load();
+  }, []);
+
+  return (
+    <div className="mt-2 rounded-xl border border-line bg-void/40 p-2">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-[10px] uppercase tracking-wider text-dim">
+          Local AI log · newest first
+        </span>
+        <button
+          type="button"
+          onClick={() => void load()}
+          disabled={loading}
+          className="rounded-full border border-line px-2 py-0.5 text-[10px] text-muted transition hover:border-line-2 hover:text-ink disabled:opacity-50"
+        >
+          Refresh
+        </button>
+      </div>
+      {loading ? (
+        <p className="mt-2 text-[11px] text-muted">Reading local log…</p>
+      ) : error ? (
+        <p className="mt-2 text-[11px] text-bad">{error}</p>
+      ) : entries.length === 0 ? (
+        <p className="mt-2 text-[11px] text-muted">Nothing has been sent to Gemini yet.</p>
+      ) : (
+        <ul className="mt-2 max-h-64 space-y-2 overflow-y-auto">
+          {entries.map((entry) => (
+            <li key={entry.id} className="rounded-lg border border-line bg-panel/60 p-2">
+              <div className="flex items-center justify-between gap-2 text-[10px] uppercase tracking-wider">
+                <span
+                  className={cn(
+                    entry.status === "ok"
+                      ? "text-ok"
+                      : entry.status === "invalid"
+                        ? "text-bad"
+                        : "text-warn",
+                  )}
+                >
+                  {entry.status}
+                </span>
+                <span className="text-dim">{entry.at.replace("T", " ").slice(0, 19)}</span>
+              </div>
+              <div className="mt-1 break-words text-[11px] text-ink">{entry.text}</div>
+              <details className="mt-1 text-[10px] text-muted">
+                <summary className="cursor-pointer text-dim">Sent scene summary</summary>
+                <pre className="mt-1 max-h-28 overflow-auto whitespace-pre-wrap break-all font-mono text-[10px] text-muted">
+                  {entry.sceneSummary}
+                </pre>
+              </details>
+              {entry.rawOutput ? (
+                <details className="mt-1 text-[10px] text-muted">
+                  <summary className="cursor-pointer text-dim">Raw output (local only)</summary>
+                  <pre className="mt-1 max-h-28 overflow-auto whitespace-pre-wrap break-all font-mono text-[10px] text-muted">
+                    {entry.rawOutput}
+                  </pre>
+                </details>
+              ) : null}
+              {entry.message ? (
+                <div className="mt-1 text-[10px] text-dim">{entry.message}</div>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 export function AssistantSettings() {
   const settings = useVoiceStore((state) => state.settings);
   const loaded = useVoiceStore((state) => state.settingsLoaded);
@@ -58,9 +149,12 @@ export function AssistantSettings() {
   const start = useVoiceStore((state) => state.start);
   const stop = useVoiceStore((state) => state.stop);
   const showOverlay = useVoiceStore((state) => state.showOverlay);
+  const online = useCoreStore((state) => state.online);
+  const aiStatus = useCoreStore((state) => state.aiStatus);
 
   const [phrase, setPhrase] = useState(settings.wakePhrase);
   const [hotkey, setHotkey] = useState(settings.hotkey);
+  const [logOpen, setLogOpen] = useState(false);
 
   useEffect(() => setPhrase(settings.wakePhrase), [settings.wakePhrase]);
   useEffect(() => setHotkey(settings.hotkey), [settings.hotkey]);
@@ -76,6 +170,14 @@ export function AssistantSettings() {
     if (next && next !== settings.hotkey) void updateSettings({ hotkey: next });
     else setHotkey(settings.hotkey);
   };
+
+  const aiStateLabel = online
+    ? "Online"
+    : settings.onlineAI
+      ? aiStatus === "offline"
+        ? "Enabled · offline"
+        : "Enabled"
+      : "Off";
 
   return (
     <section className="rounded-2xl border border-line bg-panel/80 p-4">
@@ -128,7 +230,36 @@ export function AssistantSettings() {
           disabled={busy || !loaded}
           onChange={(debugLogTranscripts) => void updateSettings({ debugLogTranscripts })}
         />
+        <Toggle
+          label="Online AI fallback (Gemini)"
+          checked={settings.onlineAI}
+          disabled={busy || !loaded}
+          onChange={(onlineAI) => void updateSettings({ onlineAI })}
+        />
       </div>
+
+      <p className="mt-2 text-[10px] leading-relaxed text-dim">
+        Online AI is off by default. When enabled, an unmatched command and a scene
+        summary under 2 KB (object names, types, key parameters, selection and mode —
+        never vertices) are sent to Gemini. Local commands always run first and nothing
+        is sent while offline. The API key stays in Windows Credential Manager.
+      </p>
+      <div className="mt-2 flex items-center justify-between gap-2 text-[10px] uppercase tracking-wider text-dim">
+        <span>
+          AI ·{" "}
+          <span className={online ? "text-ok" : settings.onlineAI ? "text-warn" : ""}>
+            {aiStateLabel}
+          </span>
+        </span>
+        <button
+          type="button"
+          onClick={() => setLogOpen((open) => !open)}
+          className="rounded-full border border-line px-2 py-0.5 normal-case tracking-normal text-muted transition hover:border-line-2 hover:text-ink"
+        >
+          {logOpen ? "Hide AI log" : "Show AI log"}
+        </button>
+      </div>
+      {logOpen ? <AiLogPanel /> : null}
 
       <div className="mt-3 grid gap-2">
         <label className="grid gap-1 text-[11px] text-muted">

@@ -362,6 +362,122 @@ describe("Action Engine: transforms", () => {
   });
 });
 
+describe("Action Engine: math explanations", () => {
+  it("explains a cube from the offline registry without history", () => {
+    const store = new SceneStore();
+    run(store, "create a cube");
+    const before = JSON.stringify(store.document);
+    const depth = store.undoDepth;
+
+    const outcome = run(store, "explain the cube");
+    expect(outcome.ok).toBe(true);
+    expect(outcome.entry).toBeNull();
+    expect(outcome.explanation).toMatchObject({
+      kind: "explain",
+      target: "Cube",
+    });
+    expect(outcome.explanation?.text).toContain("regular hexahedron");
+    expect(outcome.explanation?.equations.map((equation) => equation.label)).toEqual([
+      "Volume",
+      "Surface area",
+      "Space diagonal",
+    ]);
+    expect(outcome.explanation?.equations[0].latex).toBe("V = s^{3}");
+    expect(outcome.message).toBe(outcome.explanation?.text);
+    expect(store.undoDepth).toBe(depth);
+    expect(JSON.stringify(store.document)).toBe(before);
+  });
+
+  it("shows built-in equations for a named or selected object", () => {
+    const store = new SceneStore();
+    run(store, "create a sphere");
+    const depth = store.undoDepth;
+    const before = JSON.stringify(store.document);
+
+    const named = run(store, "show equations for the sphere");
+    expect(named.ok).toBe(true);
+    expect(named.explanation).toMatchObject({
+      kind: "equations",
+      target: "Sphere",
+      text: "Equations for Sphere:",
+    });
+    expect(named.explanation?.equations.map((equation) => equation.latex)).toEqual([
+      "V = \\frac{4}{3}\\pi r^{3}",
+      "A = 4\\pi r^{2}",
+    ]);
+    expect(named.message).toBe("Equations for Sphere: Volume, Surface area.");
+
+    const implicit = run(store, "show equations");
+    expect(implicit.ok).toBe(true);
+    expect(implicit.explanation?.target).toBe("Sphere");
+    expect(store.undoDepth).toBe(depth);
+    expect(JSON.stringify(store.document)).toBe(before);
+  });
+
+  it("uses AI-supplied explanation text and LaTeX when present", () => {
+    const store = new SceneStore();
+    run(store, "create a cube");
+    const depth = store.undoDepth;
+
+    const explained = applyCommand(
+      store,
+      envelope(
+        [{ type: "EXPLAIN_OBJECT", target: "cube", text: "A cube has six faces." }],
+        "ai",
+      ),
+    );
+    expect(explained.ok).toBe(true);
+    expect(explained.explanation).toMatchObject({
+      kind: "explain",
+      target: "Cube",
+      text: "A cube has six faces.",
+    });
+    // Missing AI equations fall back to the offline registry.
+    expect(explained.explanation?.equations).toHaveLength(3);
+
+    const equations = applyCommand(
+      store,
+      envelope(
+        [
+          {
+            type: "SHOW_EQUATIONS",
+            target: "cube",
+            text: "Cube formulas:",
+            latex: ["  V = a^{3}  "],
+          },
+        ],
+        "ai",
+      ),
+    );
+    expect(equations.ok).toBe(true);
+    expect(equations.explanation).toEqual({
+      kind: "equations",
+      target: "Cube",
+      text: "Cube formulas:",
+      equations: [{ latex: "V = a^{3}" }],
+    });
+    expect(equations.message).toBe("Cube formulas:");
+    expect(store.undoDepth).toBe(depth);
+  });
+
+  it("rejects explanations without exactly one target and leaves the scene untouched", () => {
+    const store = new SceneStore();
+    const empty = run(store, "explain the cube");
+    expect(empty.ok).toBe(false);
+    expect(empty.message).toContain("nothing in the scene");
+
+    run(store, "create a cube");
+    run(store, "create a sphere");
+    const ambiguous = applyCommand(
+      store,
+      envelope([{ type: "SHOW_EQUATIONS", target: "$all" }]),
+    );
+    expect(ambiguous.ok).toBe(false);
+    expect(ambiguous.message).toContain("exactly one");
+    expect(store.document.objects).toHaveLength(2);
+  });
+});
+
 describe("Action Engine: trust boundary", () => {
   it("rejects a malformed envelope", () => {
     const store = new SceneStore();

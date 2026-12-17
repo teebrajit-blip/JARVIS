@@ -21,6 +21,7 @@ import (
 
 	"github.com/coder/websocket"
 
+	"github.com/jervis/jervis/core/internal/ai"
 	"github.com/jervis/jervis/core/internal/logging"
 	"github.com/jervis/jervis/core/internal/schema"
 	"github.com/jervis/jervis/core/internal/settings"
@@ -53,6 +54,16 @@ type Config struct {
 	// pipeline events.
 	Settings *settings.Service
 	Voice    *voice.Service
+	// AI interprets unmatched text when online AI is enabled in settings.
+	AI AIInterpreter
+}
+
+// AIInterpreter is the slice of the AI service the IPC layer needs. The
+// production implementation is *ai.Service; tests may inject a fake.
+type AIInterpreter interface {
+	Interpret(ctx context.Context, text, sceneSummary string) ai.Result
+	Configured() bool
+	CircuitOpen() bool
 }
 
 // Server is an http.Handler that upgrades /ws to a WebSocket and speaks the
@@ -172,14 +183,26 @@ func (s *Server) sendStatus(ctx context.Context, out *wsWriter) {
 }
 
 func (s *Server) statusData() schema.StatusData {
+	aiEnabled := false
+	if s.cfg.Settings != nil {
+		aiEnabled = s.cfg.Settings.Get().OnlineAI
+	}
+	online := aiEnabled && s.cfg.AI != nil && s.cfg.AI.Configured() && !s.cfg.AI.CircuitOpen()
+	aiStatus := "disabled"
+	if aiEnabled {
+		if online {
+			aiStatus = "ready"
+		} else {
+			aiStatus = "offline"
+		}
+	}
 	status := schema.StatusData{
 		Core:      "ready",
 		Version:   s.cfg.Version,
-		Online:    false,
+		Online:    online,
+		AIEnabled: aiEnabled,
+		AIStatus:  aiStatus,
 		StartedAt: s.startedAt.Format(time.RFC3339),
-	}
-	if s.cfg.Settings != nil {
-		status.Online = s.cfg.Settings.Get().OnlineAI
 	}
 	if s.cfg.Voice != nil {
 		snapshot := s.cfg.Voice.Snapshot()
@@ -270,6 +293,9 @@ func (s *Server) handleMessage(ctx context.Context, out *wsWriter, data []byte) 
 		return
 	}
 
+	if s.handleAI(ctx, out, req) {
+		return
+	}
 	if s.handleVoiceAndSettings(ctx, out, req) {
 		return
 	}

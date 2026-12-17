@@ -2,6 +2,48 @@
 
 package schema
 
+// AiInterpretResult Result of ai.interpret. Commands are always re-validated by the frontend; statuses other than ok degrade to offline commands.
+type AiInterpretResult struct {
+	// AI result schema version.
+	SchemaVersion int `json:"schemaVersion"`
+	// outcome category: ok carries commands, the others explain the offline fallback.
+	Status string `json:"status"`
+	// A CommandEnvelope validated by the core; the frontend validates it again against the command schema.
+	Commands map[string]any `json:"commands,omitempty"`
+	// Short user-facing message; never a raw stack trace.
+	Message string `json:"message"`
+}
+
+// AiLogEntry One local audit row of what was sent to Gemini and what came back. Never contains API keys.
+type AiLogEntry struct {
+	// Monotonic local audit row id.
+	ID int `json:"id"`
+	// Attempt time in RFC 3339 format.
+	At string `json:"at"`
+	// Command text sent to the provider.
+	Text string `json:"text"`
+	// Scene summary sent to the provider.
+	SceneSummary string `json:"sceneSummary"`
+	// Outcome of the attempt.
+	Status string `json:"status"`
+	// Raw provider output, kept locally for rejected or accepted responses.
+	RawOutput string `json:"rawOutput,omitempty"`
+	// Short message shown to the user.
+	Message string `json:"message,omitempty"`
+}
+
+// AiLogParams Parameters for ai.log.
+type AiLogParams struct {
+	// Maximum recent entries to return; defaults to 20.
+	Limit int `json:"limit,omitempty"`
+}
+
+// AiLogResult Result of ai.log: newest local AI audit entries first.
+type AiLogResult struct {
+	// Newest first.
+	Entries []AiLogEntry `json:"entries"`
+}
+
 // TargetRef An object id, an object name, or a symbolic reference: $selected, $last, $all.
 type TargetRef struct {
 	// no fields
@@ -28,6 +70,28 @@ type UndoAction struct {
 type RedoAction struct {
 	// Redo the last undone history entry.
 	Type string `json:"type"`
+}
+
+// ExplainObjectAction Explain an object without changing the scene. Optional text and LaTeX may come from AI; missing fields are filled from the built-in registry.
+type ExplainObjectAction struct {
+	// Action type.
+	Type   string    `json:"type"`
+	Target TargetRef `json:"target"`
+	// Plain-language explanation shown and spoken to the user.
+	Text string `json:"text,omitempty"`
+	// Optional LaTeX equations rendered with KaTeX.
+	Latex []string `json:"latex,omitempty"`
+}
+
+// ShowEquationsAction Show the equations that describe an object without changing the scene. Built-in objects fall back to the registry offline.
+type ShowEquationsAction struct {
+	// Action type.
+	Type   string    `json:"type"`
+	Target TargetRef `json:"target"`
+	// Optional short introduction shown and spoken to the user.
+	Text string `json:"text,omitempty"`
+	// Optional LaTeX equations rendered with KaTeX.
+	Latex []string `json:"latex,omitempty"`
 }
 
 type ClarifyAction struct {
@@ -376,6 +440,14 @@ type SceneObject struct {
 // Kept as a free-form JSON object; the frontend validates it with Zod.
 type Action = map[string]any
 
+// AiInterpretParams Parameters for ai.interpret. Only command text and a bounded scene summary leave the machine, and only while online AI is enabled.
+type AiInterpretParams struct {
+	// The unmatched command text from the user.
+	Text string `json:"text"`
+	// Compact JSON summary of objects, key params, selection and mode. Never contains vertices or indices.
+	SceneSummary string `json:"sceneSummary"`
+}
+
 // CommandEnvelope A validated command envelope. AI never mutates the scene: it produces one of these, the Action Engine applies it, and the scene store records the patches.
 type CommandEnvelope struct {
 	// Command schema version.
@@ -460,8 +532,12 @@ type StatusData struct {
 	Core string `json:"core"`
 	// Core service version.
 	Version string `json:"version"`
-	// Whether online AI mode is currently available.
+	// Whether online AI is effectively available right now (enabled, configured and circuit closed).
 	Online bool `json:"online"`
+	// Whether the user has enabled online AI in settings.
+	AIEnabled bool `json:"aiEnabled,omitempty"`
+	// Online AI availability: disabled by setting, ready, or temporarily offline (circuit open or unconfigured).
+	AIStatus string `json:"aiStatus,omitempty"`
 	// Core start time in RFC 3339 format.
 	StartedAt string `json:"startedAt"`
 	// Whether the voice pipeline has a microphone available.

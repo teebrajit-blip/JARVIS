@@ -5,6 +5,7 @@ import { CoreClient, type ConnectionState, type CoreEndpoint } from "../lib/ipc/
 import { resolveEndpoint } from "../lib/ipc/endpoint";
 
 export type LogLevel = "info" | "warn" | "error" | "event";
+export type AiStatus = "disabled" | "ready" | "offline";
 
 export interface LogLine {
   id: number;
@@ -17,7 +18,11 @@ interface CoreStore {
   connection: ConnectionState | "idle";
   endpoint: CoreEndpoint | null;
   version: string | null;
+  /** Effective availability: onlineAI enabled, provider configured and circuit closed. */
   online: boolean;
+  /** User preference mirror; false means no text ever leaves the machine. */
+  aiEnabled: boolean;
+  aiStatus: AiStatus;
   latencyMs: number | null;
   lastPong: PingResult | null;
   logs: LogLine[];
@@ -52,6 +57,28 @@ function logLine(level: LogLevel, text: string): LogLine {
   };
 }
 
+export interface CoreStatusPatch {
+  core: string;
+  version: string;
+  online: boolean;
+  aiEnabled: boolean;
+  aiStatus: AiStatus;
+}
+
+/** Validate a core status event payload, falling back for older cores. */
+export function parseCoreStatus(data: unknown): CoreStatusPatch | null {
+  const status = StatusDataSchema.safeParse(data);
+  if (!status.success) return null;
+  const payload = status.data;
+  return {
+    core: payload.core,
+    version: payload.version,
+    online: payload.online,
+    aiEnabled: payload.aiEnabled ?? false,
+    aiStatus: payload.aiStatus ?? (payload.online ? "ready" : "disabled"),
+  };
+}
+
 /**
  * In the packaged app the embedded frontend can load before the Rust shell has
  * parsed the core's ready line, and `invoke("ipc_endpoint")` then fails with
@@ -82,6 +109,8 @@ export const useCoreStore = create<CoreStore>((set, get) => {
     endpoint: null,
     version: null,
     online: false,
+    aiEnabled: false,
+    aiStatus: "disabled",
     latencyMs: null,
     lastPong: null,
     logs: [],
@@ -117,12 +146,13 @@ export const useCoreStore = create<CoreStore>((set, get) => {
             onEvent: (event) => {
               for (const listener of [...coreEventListeners]) listener(event);
               if (event.event === "status") {
-                const status = StatusDataSchema.safeParse(event.data);
-                if (status.success) {
-                  set({ version: status.data.version, online: status.data.online });
+                const patch = parseCoreStatus(event.data);
+                if (patch) {
+                  const { core, ...status } = patch;
+                  set(status);
                   appendLog(
                     "event",
-                    `event:status core=${status.data.core} v${status.data.version}`,
+                    `event:status core=${core} v${patch.version} ai=${patch.aiStatus}`,
                   );
                   return;
                 }

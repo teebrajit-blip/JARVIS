@@ -45,6 +45,8 @@
         { "$ref": "#/$defs/MoveVerticesAction" },
         { "$ref": "#/$defs/UndoAction" },
         { "$ref": "#/$defs/RedoAction" },
+        { "$ref": "#/$defs/ExplainObjectAction" },
+        { "$ref": "#/$defs/ShowEquationsAction" },
         { "$ref": "#/$defs/ClarifyAction" }
       ]
     },
@@ -176,13 +178,62 @@
         "type": { "type": "string", "enum": ["REDO"], "description": "Redo the last undone history entry." }
       }
     },
+    "ExplainObjectAction": {
+      "description": "Explain an object without changing the scene. Optional text and LaTeX may come from AI; missing fields are filled from the built-in registry.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "target"],
+      "properties": {
+        "type": { "type": "string", "enum": ["EXPLAIN_OBJECT"], "description": "Action type." },
+        "target": { "$ref": "#/$defs/TargetRef" },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000,
+          "description": "Plain-language explanation shown and spoken to the user."
+        },
+        "latex": {
+          "type": "array",
+          "maxItems": 8,
+          "description": "Optional LaTeX equations rendered with KaTeX.",
+          "items": { "type": "string", "minLength": 1, "maxLength": 1000 }
+        }
+      }
+    },
+    "ShowEquationsAction": {
+      "description": "Show the equations that describe an object without changing the scene. Built-in objects fall back to the registry offline.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "target"],
+      "properties": {
+        "type": { "type": "string", "enum": ["SHOW_EQUATIONS"], "description": "Action type." },
+        "target": { "$ref": "#/$defs/TargetRef" },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000,
+          "description": "Optional short introduction shown and spoken to the user."
+        },
+        "latex": {
+          "type": "array",
+          "maxItems": 8,
+          "description": "Optional LaTeX equations rendered with KaTeX.",
+          "items": { "type": "string", "minLength": 1, "maxLength": 1000 }
+        }
+      }
+    },
     "ClarifyAction": {
       "type": "object",
       "additionalProperties": false,
       "required": ["type", "question"],
       "properties": {
         "type": { "type": "string", "enum": ["CLARIFY"], "description": "Ask the user a question instead of guessing." },
-        "question": { "type": "string", "description": "The question to show or speak." }
+        "question": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500,
+          "description": "The question to show or speak."
+        }
       }
     }
   }

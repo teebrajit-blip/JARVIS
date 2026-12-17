@@ -2,7 +2,7 @@ import { createConversationLog } from "@jervis/assistant";
 import type { ServerEvent } from "@jervis/schemas";
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { useSceneStore } from "./useSceneStore";
+import { resetScene, useSceneStore } from "./useSceneStore";
 import {
   DEFAULT_VOICE_SETTINGS,
   resetVoiceStoreForTest,
@@ -14,6 +14,7 @@ function event(name: string, data: unknown): ServerEvent {
 }
 
 function reset() {
+  resetScene();
   resetVoiceStoreForTest();
   useVoiceStore.setState({
     state: "idle",
@@ -88,6 +89,29 @@ describe("voice UI store", () => {
     expect(
       entries.some((entry) => entry.role === "user" && entry.text === "create a mobius band"),
     ).toBe(true);
+  });
+
+  it("answers math explanation voice commands without changing history", async () => {
+    useSceneStore.getState().run("create a sphere");
+    const depth = useSceneStore.getState().undoDepth;
+    useVoiceStore.getState().handleEvent(
+      event("event:transcript", {
+        id: "tr-math",
+        text: "hey jervis show equations for the sphere",
+        final: true,
+        source: "voice",
+        confidence: 0,
+        at: "2026-01-01T00:00:04Z",
+      }),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const state = useSceneStore.getState();
+    expect(state.explanation?.kind).toBe("equations");
+    expect(state.explanation?.target).toBe("Sphere");
+    expect(state.undoDepth).toBe(depth);
+    const last = useVoiceStore.getState().conversation.entries.at(-1);
+    expect(last?.role).toBe("assistant");
+    expect(last?.text).toContain("Equations for Sphere");
   });
 
   it("mirrors transcripts in the overlay without executing commands", () => {

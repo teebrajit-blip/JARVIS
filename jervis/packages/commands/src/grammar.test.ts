@@ -248,6 +248,33 @@ describe("local grammar: transforms", () => {
   });
 });
 
+describe("local grammar: explanations and equations", () => {
+  it("recognises equations phrases with an explicit or implicit target", () => {
+    expect(parse("show equations for a cube").actions).toEqual([
+      { type: "SHOW_EQUATIONS", target: "cube" },
+    ]);
+    expect(parse("show equations for the sphere").actions).toEqual([
+      { type: "SHOW_EQUATIONS", target: "sphere" },
+    ]);
+    expect(parse("what are the equations for a torus").actions).toEqual([
+      { type: "SHOW_EQUATIONS", target: "torus" },
+    ]);
+    expect(parse("formulas").actions).toEqual([{ type: "SHOW_EQUATIONS", target: "$selected" }]);
+  });
+
+  it("recognises explanation phrases without requiring online AI", () => {
+    expect(parse("explain the mobius band").actions).toEqual([
+      { type: "EXPLAIN_OBJECT", target: "mobius band" },
+    ]);
+    expect(parse("what is a pentagon").actions).toEqual([
+      { type: "EXPLAIN_OBJECT", target: "pentagon" },
+    ]);
+    expect(parse("tell me about it").actions).toEqual([
+      { type: "EXPLAIN_OBJECT", target: "$selected" },
+    ]);
+  });
+});
+
 describe("local grammar: no match", () => {
   it("returns null for unknown phrases", () => {
     expect(parseLocalCommand("hello world")).toBeNull();

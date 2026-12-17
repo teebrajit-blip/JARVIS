@@ -145,6 +145,16 @@ func (s *Store) migrate() error {
 			created_at INTEGER NOT NULL
 		)`,
 		`CREATE INDEX IF NOT EXISTS command_history_project ON command_history(project_id, created_at)`,
+		`CREATE TABLE IF NOT EXISTS ai_audit (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			at INTEGER NOT NULL,
+			text TEXT NOT NULL,
+			scene_summary TEXT NOT NULL,
+			status TEXT NOT NULL,
+			raw_output TEXT NOT NULL DEFAULT '',
+			message TEXT NOT NULL DEFAULT ''
+		)`,
+		`CREATE INDEX IF NOT EXISTS ai_audit_at ON ai_audit(at DESC)`,
 		`CREATE TABLE IF NOT EXISTS settings (
 			key TEXT PRIMARY KEY,
 			value_json TEXT NOT NULL
@@ -496,6 +506,71 @@ func (s *Store) SetSetting(key string, value json.RawMessage) error {
 		key, string(value),
 	)
 	return err
+}
+
+// AIRecord is one local audit row of an online AI request. It records what was
+// sent to the provider and the outcome, never an API key.
+type AIRecord struct {
+	ID           int64
+	At           time.Time
+	Text         string
+	SceneSummary string
+	Status       string
+	RawOutput    string
+	Message      string
+}
+
+// RecordAIExchange appends one local AI audit row. Callers must never pass
+// credentials; text and scene summary are the only user data fields.
+func (s *Store) RecordAIExchange(text, sceneSummary, status, rawOutput, message string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, err := s.db.Exec(
+		`INSERT INTO ai_audit(at, text, scene_summary, status, raw_output, message)
+		 VALUES(?, ?, ?, ?, ?, ?)`,
+		time.Now().UnixMilli(), text, sceneSummary, status, rawOutput, message,
+	)
+	return err
+}
+
+// RecentAILog returns at most limit audit rows, newest first.
+func (s *Store) RecentAILog(limit int) ([]AIRecord, error) {
+	if limit <= 0 {
+		limit = 20
+	}
+	if limit > 50 {
+		limit = 50
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	rows, err := s.db.Query(
+		`SELECT id, at, text, scene_summary, status, raw_output, message
+		 FROM ai_audit ORDER BY id DESC LIMIT ?`,
+		limit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]AIRecord, 0, limit)
+	for rows.Next() {
+		var record AIRecord
+		var atMillis int64
+		if err := rows.Scan(
+			&record.ID,
+			&atMillis,
+			&record.Text,
+			&record.SceneSummary,
+			&record.Status,
+			&record.RawOutput,
+			&record.Message,
+		); err != nil {
+			return nil, err
+		}
+		record.At = time.UnixMilli(atMillis).UTC()
+		out = append(out, record)
+	}
+	return out, rows.Err()
 }
 
 // RecordCommand appends to the local command history. It never contains

@@ -14,6 +14,7 @@
     "core": "go -C core run -buildvcs=false ./cmd/jervis-core -dev -port 7900 -token dev-token",
     "build": "pnpm --filter @jervis/desktop build",
     "build:core": "go -C core build -buildvcs=false -o bin/jervis-core.exe ./cmd/jervis-core",
+    "build:cred": "go -C core build -buildvcs=false -o bin/jervis-cred.exe ./cmd/jervis-cred",
     "typecheck": "pnpm -r --if-present typecheck",
     "test": "vitest run && pnpm core:test",
     "core:test": "go -C core test -buildvcs=false ./...",
@@ -26,6 +27,8 @@
     "test:phase7": "vitest run packages/assistant/src/index.test.ts apps/desktop/src/state/useVoiceStore.test.ts --reporter=verbose && go -C core test -buildvcs=false ./internal/settings ./internal/voice ./internal/ipc",
     "test:phase7:acceptance": "node tools/verify-phase7.mjs",
     "test:phase7:packaged": "node tools/verify-phase7-packaged.mjs",
+    "test:phase8": "vitest run packages/commands/src/grammar.test.ts packages/commands/src/engine.test.ts apps/desktop/src/lib/aiRouter.test.ts apps/desktop/src/lib/sceneSummary.test.ts apps/desktop/src/lib/math.test.ts apps/desktop/src/state/useSceneStore.test.ts apps/desktop/src/state/useCoreStore.test.ts apps/desktop/src/state/useVoiceStore.test.ts --reporter=verbose && go -C core test -buildvcs=false ./internal/ai ./internal/ipc ./internal/schema ./internal/settings ./internal/secrets ./internal/storage",
+    "test:phase8:acceptance": "node tools/verify-phase8.mjs",
     "models": "node tools/download-models.mjs",
     "models:voice": "node tools/download-models.mjs --voice"
   },

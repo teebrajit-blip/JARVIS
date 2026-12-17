@@ -12,7 +12,7 @@
 //   "type" enum), local $ref to #/$defs, title, description.
 // Extend it deliberately; unsupported constructs fail loudly.
 
-import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -23,6 +23,8 @@ const schemaDir = join(root, "packages", "schemas", "json");
 const tsOut = join(root, "packages", "schemas", "src", "generated.ts");
 const goOut = join(root, "core", "internal", "schema", "generated.go");
 const goJSONDir = join(root, "core", "internal", "schema", "json");
+const registrySource = join(root, "packages", "geometry", "src", "registry.json");
+const registryOut = join(root, "core", "internal", "ai", "registry.generated.json");
 
 const files = readdirSync(schemaDir)
   .filter((f) => f.endsWith(".schema.json"))
@@ -110,9 +112,13 @@ function zodExpr(schema, indent) {
   if (schema.oneOf) return zodUnion(schema, indent);
 
   switch (typeOf(schema)) {
-    case "string":
+    case "string": {
       if (schema.enum) return `z.enum([${schema.enum.map((v) => JSON.stringify(v)).join(", ")}])`;
-      return "z.string()";
+      let expr = "z.string()";
+      if (schema.minLength !== undefined) expr += `.min(${schema.minLength})`;
+      if (schema.maxLength !== undefined) expr += `.max(${schema.maxLength})`;
+      return expr;
+    }
     case "integer":
       return `z.number().int()${zodBounds(schema)}`;
     case "number":
@@ -329,10 +335,16 @@ for (const file of files) {
   writeFileSync(join(goJSONDir, file), readFileSync(join(schemaDir, file)));
 }
 
+// The registry metadata is shared with the Go core's Gemini prompt and offline
+// explanations. The TypeScript registry imports the same JSON source.
+mkdirSync(dirname(registryOut), { recursive: true });
+copyFileSync(registrySource, registryOut);
+
 console.log(`codegen: ${files.length} schemas, ${defs.size} defs, ${roots.length} roots`);
 console.log(`  -> ${rel(tsOut)}`);
 console.log(`  -> ${rel(goOut)}`);
 console.log(`  -> ${rel(goJSONDir)}/`);
+console.log(`  -> ${rel(registryOut)}`);
 
 function rel(p) {
   return p.slice(root.length + 1).replaceAll("\\", "/");

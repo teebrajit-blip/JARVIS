@@ -29,9 +29,11 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/jervis/jervis/core/internal/ai"
 	"github.com/jervis/jervis/core/internal/ipc"
 	"github.com/jervis/jervis/core/internal/logging"
 	"github.com/jervis/jervis/core/internal/schema"
+	"github.com/jervis/jervis/core/internal/secrets"
 	"github.com/jervis/jervis/core/internal/settings"
 	"github.com/jervis/jervis/core/internal/storage"
 	"github.com/jervis/jervis/core/internal/voice"
@@ -87,6 +89,10 @@ func run() error {
 	dataDir := flag.String("data-dir", envString("JERVIS_DATA_DIR", defaultDataDir()), "user data directory (projects, database, exports)")
 	modelsDir := flag.String("models-dir", os.Getenv("JERVIS_MODELS_DIR"), "optional model directory (wake word, Vosk, whisper)")
 	fixture := flag.String("voice-fixture", os.Getenv("JERVIS_VOICE_FIXTURE"), "verification only: |-separated transcript script driven through the voice pipeline")
+	geminiModel := flag.String("gemini-model", os.Getenv("JERVIS_GEMINI_MODEL"), "Gemini model id; empty keeps online AI offline")
+	geminiEndpoint := flag.String("gemini-endpoint", envString("JERVIS_GEMINI_ENDPOINT", "https://generativelanguage.googleapis.com/v1beta"), "Gemini API base URL")
+	geminiTemperature := flag.String("gemini-temperature", envString("JERVIS_GEMINI_TEMPERATURE", "0.2"), "Gemini sampling temperature (0..2)")
+	geminiCredentialTarget := flag.String("gemini-credential-target", envString("JERVIS_GEMINI_CREDENTIAL_TARGET", secrets.DefaultTarget), "Windows Credential Manager target holding the Gemini API key")
 	dev := flag.Bool("dev", false, "allow the Vite dev origins and clients without an Origin header")
 	parentStdin := flag.Bool("parent-stdin", false, "exit when stdin closes (the desktop shell keeps the pipe open)")
 	flag.Var(&extraOrigins, "allow-origin", "additional allowed Origin (repeatable)")
@@ -126,6 +132,19 @@ func run() error {
 		settingsService, _ = settings.New(nil)
 	}
 
+	// Online AI is optional and off by default in settings. The provider is
+	// only built when the model/endpoint are configured and the API key can be
+	// read from Windows Credential Manager; no key is ever logged or persisted
+	// by Jervis.
+	aiInterpreter := buildAIInterpreter(
+		strings.TrimSpace(*geminiModel),
+		strings.TrimSpace(*geminiEndpoint),
+		strings.TrimSpace(*geminiTemperature),
+		strings.TrimSpace(*geminiCredentialTarget),
+		logger,
+	)
+	aiService := ai.NewService(aiInterpreter, ai.ServiceConfig{}, store, logger)
+
 	var fixtureScript *voice.FixtureScript
 	if script := strings.TrimSpace(*fixture); script != "" {
 		parts := strings.FieldsFunc(script, func(r rune) bool { return r == '|' || r == '\n' || r == ';' })
@@ -156,6 +175,7 @@ func run() error {
 		Storage:       store,
 		Settings:      settingsService,
 		Voice:         voiceService,
+		AI:            aiService,
 	})
 	if err != nil {
 		return err
@@ -235,6 +255,47 @@ func run() error {
 	}
 	logger.Info("core stopped")
 	return nil
+}
+
+// buildAIInterpreter wires the optional Gemini provider from configuration.
+// It never logs the API key; any missing or invalid configuration leaves
+// online AI offline while every local feature keeps working.
+func buildAIInterpreter(model, endpoint, temperature, credentialTarget string, logger *logging.Logger) ai.Interpreter {
+	if model == "" || endpoint == "" {
+		logger.Info("online AI provider not configured; set -gemini-model or JERVIS_GEMINI_MODEL")
+		return nil
+	}
+	temp, err := strconv.ParseFloat(temperature, 64)
+	if err != nil {
+		logger.Warn("online AI provider disabled: invalid gemini temperature")
+		return nil
+	}
+	key, err := secrets.NewCredentialStore().Get(credentialTarget)
+	if err != nil {
+		if errors.Is(err, secrets.ErrNotFound) {
+			logger.Info("online AI provider offline: no Gemini key in Windows Credential Manager")
+		} else {
+			logger.Warn("online AI provider offline: could not read Windows Credential Manager", "err", err)
+		}
+		return nil
+	}
+	key = strings.TrimSpace(key)
+	if key == "" {
+		logger.Info("online AI provider offline: the stored Gemini key is empty")
+		return nil
+	}
+	provider, err := ai.NewGemini(ai.GeminiConfig{
+		Endpoint:    endpoint,
+		APIKey:      key,
+		Model:       model,
+		Temperature: temp,
+	})
+	if err != nil {
+		logger.Warn("online AI provider disabled: invalid Gemini configuration", "err", err)
+		return nil
+	}
+	logger.Info("online AI provider configured", "model", model, "temperature", temp)
+	return provider
 }
 
 func newLogger(dir string) (*logging.Logger, func(), error) {

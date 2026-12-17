@@ -6,16 +6,19 @@ A local-first desktop creation workspace driven by voice, gestures and typed
 commands. This repository implements the v1.1 architecture: a thin Tauri (Rust)
 shell, a React/TypeScript frontend, and a Go core sidecar.
 
-> **Phase 7 status.** All ten first-milestone steps now work: launch, create a
+> **Phase 8 status.** All ten first-milestone steps still work: launch, create a
 > Möbius band by command, rotate it, change transparency, show vertices and
 > edges, edit it in the properties panel, save and reopen it identically, export
 > GLB/PNG/OBJ/STL/SVG, enable gesture control, manipulate a vertex with a
-> pinching hand, and ask for any of it by voice. Say “Hey Jervis, create a
-> Möbius band”, then “save this creation”; the Go core owns the microphone,
-> wake word, local speech recognition and spoken replies, and the same command
-> engine handles voice and typing. Voice models are optional, so text input and
-> deterministic fixture verification work without a microphone, model file or
-> network.
+> pinching hand, and ask for any of it by voice. Phase 8 adds the optional
+> online fallback: when the local grammar does not match and **Online AI
+> fallback (Gemini)** is enabled in Assistant settings, the Go core asks Gemini
+> for one structured `CommandEnvelope`, validates it against the same JSON
+> Schema in Go and again in the frontend, and only then lets the Action Engine
+> apply it. Online AI is off by default; local commands, voice, gestures and
+> exports work with no network, no key and no AI module. “explain the cube” and
+> “show equations for a sphere” work fully offline with KaTeX, and API keys
+> live only in Windows Credential Manager.
 
 ---
 
@@ -59,6 +62,8 @@ show diagonals on the cube
 delete the sphere
 undo
 redo
+explain the cube
+show equations for a sphere
 ```
 
 Drag in the viewport to orbit, scroll to zoom, and click a surface to select
@@ -84,6 +89,21 @@ listens for one command and returns to idle. Voice and typed input share the
 same local grammar, so “create a Möbius band” and “save this creation” behave
 identically.
 
+Online AI is off by default. To try live Gemini fallback, store a key in Windows
+Credential Manager without putting it in a file, command line or shell history:
+
+```powershell
+pnpm build:cred
+./core/bin/jervis-cred.exe set
+# paste the Gemini API key, press Enter; it is read from stdin and never printed
+```
+
+Then enable **Online AI fallback (Gemini)** in Assistant settings. The core reads
+the model from `JERVIS_GEMINI_MODEL` (or `-gemini-model`), the temperature from
+`JERVIS_GEMINI_TEMPERATURE` (default `0.2`) and the optional custom endpoint from
+`JERVIS_GEMINI_ENDPOINT`. Without a model, key or network the toggle reports
+offline and local commands keep working.
+
 Run the automated acceptance suites:
 
 ```powershell
@@ -95,6 +115,8 @@ pnpm test:phase5   # project envelope, exporters, save/open/autosave and Go stor
 pnpm test:phase6   # gesture FSM, vertex picking, lease/session wiring and camera lifecycle
 pnpm test:phase7   # assistant FSM/intents, voice UI routing and Go settings/voice/IPC
 pnpm test:phase7:acceptance  # real core with deterministic voice fixture, end to end
+pnpm test:phase8   # math grammar/engine, AI routing, summaries, KaTeX and Go AI/IPC
+pnpm test:phase8:acceptance  # real core + mock Gemini: opt-in, retry, breaker, audit, no key leaks
 pnpm test          # all Vitest tests + Go unit tests
 pnpm typecheck     # strict TypeScript across every workspace package
 ```
@@ -177,12 +199,15 @@ jervis/
 | `pnpm test:phase7` | Assistant FSM/intents, voice UI routing and Go settings/voice/IPC |
 | `pnpm test:phase7:acceptance` | Real core with a deterministic voice fixture, wake → transcript → speak → persistence |
 | `pnpm test:phase7:packaged` | Release app with the voice fixture: wake → create Möbius → save → overlay → no orphaned core |
+| `pnpm test:phase8` | Math grammar/engine, AI routing, scene-summary budget, KaTeX and Go AI/IPC/schema/secrets/storage |
+| `pnpm test:phase8:acceptance` | Real core + mock Gemini: credential round-trip, opt-in, structured output, retry, breaker, audit and key-leak checks |
 | `pnpm models` | Download the optional MediaPipe Hand Landmarker model |
 | `pnpm models:voice` | Download the optional Vosk model and native runtime for live voice |
 | `pnpm test` | All Vitest tests + Go tests |
 | `pnpm typecheck` | `tsc --noEmit` for every package and the app |
 | `pnpm build` | Type-check and bundle the frontend (`apps/desktop/dist`) |
 | `pnpm build:core` | Build `core/bin/jervis-core.exe` |
+| `pnpm build:cred` | Build `core/bin/jervis-cred.exe` for Credential Manager setup |
 | `pnpm sidecar` | Build and copy the sidecar where Tauri expects it |
 
 ## IPC protocol (phase 1)
@@ -211,9 +236,10 @@ jervis/
   in a `CommandEnvelope` inside one transaction. `UNDO`/`REDO` are history
   operations; `CLARIFY` asks a question without touching the scene.
 - **Offline grammar first.** `parseLocalCommand` handles create, size,
-  appearance, transform (rotate, scale, move, reset), delete, undo and redo
-  deterministically. Unmatched text returns `null` and is logged locally; the
-  Gemini fallback arrives in phase 8.
+  appearance, transform (rotate, scale, move, reset), delete, undo, redo,
+  explanations and equations deterministically. Unmatched text returns `null`
+  and is logged locally; it is offered to online AI only when the user has
+  enabled the Gemini fallback (phase 8).
 - **Units at the boundary.** Commands accept `mm`, `cm`, `m` or `in`; the
   engine converts every parameter to millimetres, and the document stores
   `{ value, unit: "mm" }`.
@@ -223,10 +249,10 @@ jervis/
 - **Selection is not in history.** Selection lives beside the document and is
   pruned when objects disappear. `$selected`, `$last`, `$all`, ids and names
   are resolved by the engine; names fold case and accents.
-- **The registry is the vocabulary.** `packages/geometry/src/registry.ts`
-  defines object types, defaults, ranges, synonyms and capabilities for the
-  grammar, the properties panel and (later) the AI prompt. Phase 3 adds
-  shading, internal tessellation and a pure generator to every entry.
+- **The registry is the vocabulary.** `packages/geometry/src/registry.json`
+  defines object types, defaults, ranges, synonyms, capabilities, explanations
+  and equations for the grammar, the properties panel and the AI prompt. Phase
+  3 adds shading, internal tessellation and a pure generator to every entry.
 
 ## Geometry and rendering (phase 3)
 
@@ -390,6 +416,51 @@ jervis/
   launch token is never logged. `pnpm models:voice` fetches the optional model
   and native runtime into the git-ignored `models/` directory.
 
+## Online AI and math explanations (phase 8)
+
+- **Local first, online only on request.** Typed, voice and overlay commands all
+  use `useSceneStore.runCommand()`: the local grammar runs synchronously and
+  wins. Only an unmatched phrase, with **Online AI fallback (Gemini)** enabled,
+  is sent to the Go core's `ai.interpret`. The setting is off by default, and the
+  core enforces it again, so a direct loopback client cannot bypass it.
+- **One validated envelope.** The core asks Gemini for structured JSON using the
+  shared command JSON Schema (`responseMimeType: "application/json"` plus
+  `responseJsonSchema`). Go validates the output, normalizes `source` to `ai` and
+  `rawText` to the user's phrase, and validates it again. The frontend
+  re-validates the IPC result and envelope with Zod before the Action Engine is
+  allowed to apply it. Unsupported actions such as `RUN_CODE` are rejected at
+  every layer. AI never mutates the scene; only the Action Engine does.
+- **Prompt contract and privacy.** The system prompt contains the registry
+  (types, parameter ranges, synonyms and equation labels), the command schema,
+  the rules ("never output code", use `CLARIFY` when unsure) and the scene
+  summary. User text is passed separately as `{"commandText": "..."}` data, not
+  interpolated into instructions. The summary is at most 2048 UTF-8 bytes and
+  contains only mode, selected names, object count, and object names, types, up
+  to 12 rounded key parameters and a baked flag — never vertices, indices,
+  transforms or appearance.
+- **Graceful failure.** One provider attempt has an 8-second timeout; transient
+  failures get one retry after 250 ms; three consecutive failures open a 30-second
+  circuit breaker. Status carries `aiEnabled` and `aiStatus`
+  (`disabled | ready | offline`), and the top bar and settings panel flip to
+  Offline automatically. Invalid output says "I didn't understand that." and
+  unreachable Gemini says "I couldn't reach Gemini, using offline commands."
+  Raw rejected output stays in the local audit log; users never see stack traces.
+- **Keys and audit.** The Gemini key lives only in Windows Credential Manager
+  (default target `JERVIS:gemini`), read through `core/internal/secrets` and sent
+  only in the `x-goog-api-key` header. `jervis-cred set` reads the key from stdin
+  so it never appears in argv or shell history. Each provider call writes a
+  local SQLite `ai_audit` row (command text, scene summary, status, raw output,
+  short message); the settings panel shows it newest first. Keys never enter
+  files, the database or logs.
+- **Math without the network.** `EXPLAIN_OBJECT` and `SHOW_EQUATIONS` return
+  text plus LaTeX and never change the scene or history. The local grammar
+  recognises "explain the cube", "show equations for a sphere" and "formulas";
+  built-in text and equations come from the registry. The `MathExplanation`
+  panel above the viewport renders them with KaTeX 0.19.1 using `trust: false`
+  and `throwOnError: false`, so model-supplied LaTeX cannot emit links or raw
+  HTML and malformed formulas degrade instead of throwing. Voice replies
+  summarise the equation labels.
+
 ## Data and privacy
 
 - User data lives in `%LOCALAPPDATA%\Jervis\`:
@@ -399,6 +470,10 @@ jervis/
   `pnpm dev` harness redirects them to `./logs/`. Tokens are never logged.
 - Camera frames, hand landmarks and idle microphone audio never leave the
   machine (sections 8 and 13.3 of the architecture).
+- Online AI is off by default. When enabled, only an unmatched command and the
+  bounded scene summary are sent to Gemini; each call is audited locally and
+  visible in Assistant settings. The API key is stored only in Windows
+  Credential Manager, never in a file, the database or logs.
 
 ## Documentation
 
@@ -420,6 +495,9 @@ jervis/
 - [`docs/adr/0007-phase-7-voice-assistant.md`](docs/adr/0007-phase-7-voice-assistant.md)
   — core-owned audio, Vosk grammar recognition, the assistant FSM and the
   controller/mirror window split.
+- [`docs/adr/0008-phase-8-ai-gemini.md`](docs/adr/0008-phase-8-ai-gemini.md)
+  — local-first Gemini fallback, structured-output validation, resilience,
+  Credential Manager keys, local audit and offline KaTeX explanations.
 - [`docs/verification-phase1.md`](docs/verification-phase1.md) — what was run
   to prove phase 1 works, including the native desktop shell.
 - [`docs/verification-phase2.md`](docs/verification-phase2.md) — phase 2
@@ -434,12 +512,15 @@ jervis/
   gesture acceptance, camera lifecycle and packaged vertex-drag evidence.
 - [`docs/verification-phase7.md`](docs/verification-phase7.md) — phase 7 voice
   acceptance, fixture transcripts, privacy checks and packaged overlay evidence.
+- [`docs/verification-phase8.md`](docs/verification-phase8.md) — phase 8 online
+  fallback, mock Gemini request shape, resilience, audit and math acceptance.
 - [`docs/adr/template.md`](docs/adr/template.md) — template for future
   decisions.
 
-## Next slice: phase 8
+## Next slice: phase 9
 
-AI fallback and free-form dictation: when the local grammar does not match, a
-structured AI proposal still becomes a validated command envelope, with the
-same undo, privacy and offline-first rules. [`docs/architecture-v1.1.md`](docs/architecture-v1.1.md)
+Library growth: 2D shapes, polyhedra, a parametric editor, cross-sections and
+measurements. The local grammar, Action Engine, registry and online fallback
+already share one vocabulary, so new shapes and operations extend that path
+rather than adding a second command system. [`docs/architecture-v1.1.md`](docs/architecture-v1.1.md)
 is the reference for the phase boundaries.

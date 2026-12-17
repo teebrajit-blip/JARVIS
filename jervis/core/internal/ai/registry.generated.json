@@ -1,0 +1,221 @@
+{
+  "cube": {
+    "type": "cube",
+    "label": "Cube",
+    "dimension": 3,
+    "synonyms": ["cube", "box", "square box"],
+    "params": {
+      "sideLength": {
+        "min": 1,
+        "max": 10000,
+        "default": 50,
+        "keywords": ["side length", "side", "edge length", "edge"]
+      }
+    },
+    "capabilities": {
+      "faceDiagonals": true,
+      "bodyDiagonals": true,
+      "quadDiagonals": false,
+      "orientable": true
+    },
+    "shading": "flat",
+    "tessellation": { "uSegments": 1, "vSegments": 1 },
+    "explanation": "A cube is a regular hexahedron with six square faces, twelve equal edges and eight vertices. Its side length s is the only stored parameter.",
+    "equations": [
+      { "label": "Volume", "latex": "V = s^{3}" },
+      { "label": "Surface area", "latex": "A = 6s^{2}" },
+      { "label": "Space diagonal", "latex": "d = \\sqrt{3}\\,s" }
+    ]
+  },
+  "sphere": {
+    "type": "sphere",
+    "label": "Sphere",
+    "dimension": 3,
+    "synonyms": ["sphere", "ball", "globe"],
+    "params": {
+      "radius": {
+        "min": 1,
+        "max": 5000,
+        "default": 30,
+        "keywords": ["radius"]
+      }
+    },
+    "capabilities": {
+      "faceDiagonals": false,
+      "bodyDiagonals": false,
+      "quadDiagonals": false,
+      "orientable": true
+    },
+    "shading": "smooth",
+    "tessellation": { "uSegments": 48, "vSegments": 24 },
+    "explanation": "A sphere is the set of points at a fixed radius r from its centre. Its radius is the only stored parameter.",
+    "equations": [
+      { "label": "Volume", "latex": "V = \\frac{4}{3}\\pi r^{3}" },
+      { "label": "Surface area", "latex": "A = 4\\pi r^{2}" }
+    ]
+  },
+  "cylinder": {
+    "type": "cylinder",
+    "label": "Cylinder",
+    "dimension": 3,
+    "synonyms": ["cylinder"],
+    "params": {
+      "radius": {
+        "min": 1,
+        "max": 5000,
+        "default": 25,
+        "keywords": ["radius"]
+      },
+      "height": {
+        "min": 1,
+        "max": 10000,
+        "default": 60,
+        "keywords": ["height", "tall"]
+      }
+    },
+    "capabilities": {
+      "faceDiagonals": false,
+      "bodyDiagonals": false,
+      "quadDiagonals": false,
+      "orientable": true
+    },
+    "shading": "flat",
+    "tessellation": { "uSegments": 64, "vSegments": 1 },
+    "explanation": "A right circular cylinder has two parallel circular faces of radius r separated by height h.",
+    "equations": [
+      { "label": "Volume", "latex": "V = \\pi r^{2} h" },
+      { "label": "Lateral area", "latex": "L = 2\\pi r h" },
+      { "label": "Total surface area", "latex": "A = 2\\pi r(r + h)" }
+    ]
+  },
+  "cone": {
+    "type": "cone",
+    "label": "Cone",
+    "dimension": 3,
+    "synonyms": ["cone"],
+    "params": {
+      "radius": {
+        "min": 1,
+        "max": 5000,
+        "default": 25,
+        "keywords": ["radius"]
+      },
+      "height": {
+        "min": 1,
+        "max": 10000,
+        "default": 60,
+        "keywords": ["height", "tall"]
+      }
+    },
+    "capabilities": {
+      "faceDiagonals": false,
+      "bodyDiagonals": false,
+      "quadDiagonals": false,
+      "orientable": true
+    },
+    "shading": "flat",
+    "tessellation": { "uSegments": 64, "vSegments": 1 },
+    "explanation": "A right circular cone has a circular base of radius r and an apex at height h above the centre.",
+    "equations": [
+      { "label": "Slant height", "latex": "l = \\sqrt{r^{2} + h^{2}}" },
+      { "label": "Volume", "latex": "V = \\frac{1}{3}\\pi r^{2} h" },
+      { "label": "Total surface area", "latex": "A = \\pi r(r + l)" }
+    ]
+  },
+  "torus": {
+    "type": "torus",
+    "label": "Torus",
+    "dimension": 3,
+    "synonyms": ["torus", "donut", "doughnut", "ring"],
+    "params": {
+      "radius": {
+        "min": 5,
+        "max": 5000,
+        "default": 40,
+        "keywords": ["radius"]
+      },
+      "tubeRadius": {
+        "min": 1,
+        "max": 2500,
+        "default": 12,
+        "keywords": ["tube radius", "tube", "thickness"]
+      }
+    },
+    "capabilities": {
+      "faceDiagonals": false,
+      "bodyDiagonals": false,
+      "quadDiagonals": true,
+      "orientable": true
+    },
+    "shading": "smooth",
+    "tessellation": { "uSegments": 64, "vSegments": 24 },
+    "explanation": "A torus is a ring-shaped surface with major radius R from the centre to the tube centre and tube radius r.",
+    "equations": [
+      { "label": "Volume", "latex": "V = 2\\pi^{2} R r^{2}" },
+      { "label": "Surface area", "latex": "A = 4\\pi^{2} R r" },
+      { "label": "Parametric surface", "latex": "\\begin{aligned}x &= (R + r\\cos v)\\cos u\\\\ y &= (R + r\\cos v)\\sin u\\\\ z &= r\\sin v\\end{aligned}" }
+    ]
+  },
+  "mobius": {
+    "type": "mobius",
+    "label": "Möbius band",
+    "dimension": 3,
+    "synonyms": ["mobius band", "mobius strip", "mobius", "moebius"],
+    "params": {
+      "width": {
+        "min": 1,
+        "max": 5000,
+        "default": 40,
+        "keywords": ["width", "wide"]
+      },
+      "radius": {
+        "min": 1,
+        "max": 5000,
+        "default": 20,
+        "keywords": ["radius"]
+      }
+    },
+    "capabilities": {
+      "faceDiagonals": false,
+      "bodyDiagonals": false,
+      "quadDiagonals": true,
+      "orientable": false
+    },
+    "shading": "flat",
+    "tessellation": { "uSegments": 96, "vSegments": 8 },
+    "explanation": "A Möbius band is a one-sided, non-orientable surface made by joining the ends of a strip after a half twist. It has a single boundary curve.",
+    "equations": [
+      { "label": "Centreline radius", "latex": "R" },
+      { "label": "Band width", "latex": "w" },
+      { "label": "Parametric surface", "latex": "\\begin{aligned}x(u,v) &= \\left(R + v\\cos\\tfrac{u}{2}\\right)\\cos u\\\\ y(u,v) &= \\left(R + v\\cos\\tfrac{u}{2}\\right)\\sin u\\\\ z(u,v) &= v\\sin\\tfrac{u}{2}\\end{aligned}" },
+      { "label": "Parameter domain", "latex": "-\\tfrac{w}{2} \\le v \\le \\tfrac{w}{2},\\quad 0 \\le u < 2\\pi" }
+    ]
+  },
+  "pentagon": {
+    "type": "pentagon",
+    "label": "Pentagon",
+    "dimension": 2,
+    "synonyms": ["pentagon"],
+    "params": {
+      "sideLength": {
+        "min": 1,
+        "max": 10000,
+        "default": 40,
+        "keywords": ["side length", "side", "edge length", "edge"]
+      }
+    },
+    "capabilities": {
+      "faceDiagonals": true,
+      "bodyDiagonals": false,
+      "quadDiagonals": false,
+      "orientable": true
+    },
+    "shading": "flat",
+    "tessellation": { "uSegments": 5, "vSegments": 1 },
+    "explanation": "A regular pentagon is a five-sided polygon with equal sides and equal interior angles of 108°.",
+    "equations": [
+      { "label": "Perimeter", "latex": "P = 5s" },
+      { "label": "Area", "latex": "A = \\frac{1}{4}\\sqrt{5(5 + 2\\sqrt{5})}\\,s^{2}" }
+    ]
+  }
+}

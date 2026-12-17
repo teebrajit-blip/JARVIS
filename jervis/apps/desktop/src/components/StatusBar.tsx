@@ -58,6 +58,7 @@ function Pill({
 export function StatusBar() {
   const connection = useCoreStore((state) => state.connection);
   const online = useCoreStore((state) => state.online);
+  const aiEnabled = useCoreStore((state) => state.aiEnabled);
   const version = useCoreStore((state) => state.version);
   const objects = useSceneStore((state) => state.document.objects.length);
   const undoDepth = useSceneStore((state) => state.undoDepth);
@@ -165,7 +166,11 @@ export function StatusBar() {
         <Pill label="Objects" value={String(objects)} tone={objects > 0 ? "ok" : "idle"} />
         <Pill label="History" value={`${undoDepth} / ${redoDepth}`} tone={undoDepth > 0 ? "ok" : "idle"} />
         <Pill label="Network" value="Loopback only" tone="ok" />
-        <Pill label="AI" value={online ? "Online" : "Offline"} tone={online ? "ok" : "idle"} />
+        <Pill
+          label="AI"
+          value={online ? "Online" : "Offline"}
+          tone={online ? "ok" : aiEnabled ? "warn" : "idle"}
+        />
         <Pill label="Mic" value={micValue} tone={micTone} />
         <Pill label="Wake" value={wakeWord ? "Ready" : "Off"} tone={wakeWord ? "ok" : "idle"} />
         <Pill label="Camera" value={cameraValue} tone={cameraTone} />
