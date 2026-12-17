@@ -18,7 +18,16 @@
     "test": "vitest run && pnpm core:test",
     "core:test": "go -C core test -buildvcs=false ./...",
     "test:phase1": "node tools/verify-phase1.mjs",
-    "test:phase2": "vitest run packages/commands/src/acceptance.test.ts --reporter=verbose"
+    "test:phase2": "vitest run packages/commands/src/acceptance.test.ts --reporter=verbose",
+    "test:phase3": "vitest run packages/geometry/src/generators.test.ts packages/renderer/src/build.test.ts --reporter=verbose",
+    "test:phase4": "vitest run packages/commands/src/grammar.test.ts packages/commands/src/engine.test.ts packages/interaction/src/index.test.ts apps/desktop/src/state/useSceneStore.test.ts --reporter=verbose",
+    "test:phase5": "vitest run packages/scene/src/project.test.ts packages/geometry/src/exporters.test.ts apps/desktop/src/state/useProjectStore.test.ts --reporter=verbose && go -C core test -buildvcs=false ./internal/storage ./internal/ipc",
+    "test:phase6": "vitest run packages/vision/src/index.test.ts packages/renderer/src/gesture.test.ts packages/commands/src/vertex.test.ts apps/desktop/src/lib/gesture/session.test.ts apps/desktop/src/lib/gesture/controller.test.ts --reporter=verbose",
+    "test:phase7": "vitest run packages/assistant/src/index.test.ts apps/desktop/src/state/useVoiceStore.test.ts --reporter=verbose && go -C core test -buildvcs=false ./internal/settings ./internal/voice ./internal/ipc",
+    "test:phase7:acceptance": "node tools/verify-phase7.mjs",
+    "test:phase7:packaged": "node tools/verify-phase7-packaged.mjs",
+    "models": "node tools/download-models.mjs",
+    "models:voice": "node tools/download-models.mjs --voice"
   },
   "devDependencies": {
     "typescript": "^5.7.2",

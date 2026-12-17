@@ -1,0 +1,423 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://jervis.local/schemas/ipc/voice.schema.json",
+  "title": "VoiceContracts",
+  "description": "Voice pipeline methods, events and settings shared by the Go core and the frontend.",
+  "type": "object",
+  "$defs": {
+    "VoiceSettings": {
+      "title": "VoiceSettings",
+      "description": "Persisted voice, assistant and shell preferences.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "voiceEnabled",
+        "wakeWordEnabled",
+        "wakePhrase",
+        "ttsEnabled",
+        "ttsVoice",
+        "debugLogTranscripts",
+        "hotkey",
+        "autostart",
+        "onlineAI"
+      ],
+      "properties": {
+        "voiceEnabled": {
+          "type": "boolean",
+          "description": "Start the voice pipeline when the core starts."
+        },
+        "wakeWordEnabled": {
+          "type": "boolean",
+          "description": "Listen for the wake phrase while idle."
+        },
+        "wakePhrase": {
+          "type": "string",
+          "description": "Wake phrase used by the wake word detector and transcript stripper."
+        },
+        "ttsEnabled": {
+          "type": "boolean",
+          "description": "Speak assistant replies through local text-to-speech."
+        },
+        "ttsVoice": {
+          "type": "string",
+          "description": "Optional local voice name; empty selects the system default."
+        },
+        "debugLogTranscripts": {
+          "type": "boolean",
+          "description": "Write transcript text to the local debug log. Off by default."
+        },
+        "hotkey": {
+          "type": "string",
+          "description": "Global assistant hotkey, for example Ctrl+Alt+J."
+        },
+        "autostart": {
+          "type": "boolean",
+          "description": "Register Jervis to start hidden in the tray at login."
+        },
+        "onlineAI": {
+          "type": "boolean",
+          "description": "Whether unmatched commands may use online AI in phase 8. Off by default."
+        }
+      }
+    },
+    "SettingsGetParams": {
+      "title": "SettingsGetParams",
+      "description": "Parameters for settings.get. Omit key to receive all voice settings.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "type": "string",
+          "description": "A known settings key, or omitted for the full settings object."
+        }
+      }
+    },
+    "SettingsGetResult": {
+      "title": "SettingsGetResult",
+      "description": "Result of settings.get. Carries settings for an all-keys read, or key/value for a single read.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "type": "string",
+          "description": "The requested key, when one was supplied."
+        },
+        "value": {
+          "description": "The requested value, when one was supplied."
+        },
+        "settings": {
+          "$ref": "#/$defs/VoiceSettings"
+        }
+      }
+    },
+    "SettingsSetResult": {
+      "title": "SettingsSetResult",
+      "description": "Result of settings.set with the complete validated settings object.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "ok",
+        "settings"
+      ],
+      "properties": {
+        "ok": {
+          "type": "boolean",
+          "description": "Always true on success."
+        },
+        "settings": {
+          "$ref": "#/$defs/VoiceSettings"
+        }
+      }
+    },
+    "VoiceStartParams": {
+      "title": "VoiceStartParams",
+      "description": "Parameters for voice.start. Default mode is wake.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "type": "string",
+          "enum": [
+            "wake",
+            "push-to-talk"
+          ],
+          "description": "wake arms the wake phrase; push-to-talk listens for one utterance immediately."
+        }
+      }
+    },
+    "VoiceStartResult": {
+      "title": "VoiceStartResult",
+      "description": "Result of voice.start.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "active",
+        "mode",
+        "microphone",
+        "wakeWord",
+        "state"
+      ],
+      "properties": {
+        "active": {
+          "type": "boolean",
+          "description": "Whether the microphone pipeline is running."
+        },
+        "mode": {
+          "type": "string",
+          "enum": [
+            "wake",
+            "push-to-talk"
+          ],
+          "description": "Requested listening mode."
+        },
+        "microphone": {
+          "type": "boolean",
+          "description": "Whether audio capture opened successfully."
+        },
+        "wakeWord": {
+          "type": "boolean",
+          "description": "Whether the wake word detector is available."
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "idle",
+            "listening",
+            "processing",
+            "speaking",
+            "error"
+          ],
+          "description": "Current assistant state."
+        },
+        "reason": {
+          "type": "string",
+          "description": "Optional explanation, for example when the microphone is unavailable."
+        }
+      }
+    },
+    "VoiceStopResult": {
+      "title": "VoiceStopResult",
+      "description": "Result of voice.stop.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "active",
+        "state"
+      ],
+      "properties": {
+        "active": {
+          "type": "boolean",
+          "description": "Always false after stopping."
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "idle",
+            "listening",
+            "processing",
+            "speaking",
+            "error"
+          ],
+          "description": "Current assistant state."
+        },
+        "reason": {
+          "type": "string",
+          "description": "Optional explanation."
+        }
+      }
+    },
+    "VoiceSpeakParams": {
+      "title": "VoiceSpeakParams",
+      "description": "Parameters for voice.speak.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "text"
+      ],
+      "properties": {
+        "text": {
+          "type": "string",
+          "description": "Short confirmation or reply to speak locally."
+        }
+      }
+    },
+    "VoiceSpeakResult": {
+      "title": "VoiceSpeakResult",
+      "description": "Result of voice.speak. Speech begins asynchronously and is cancelled by a newer request or barge-in.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "queued",
+        "state"
+      ],
+      "properties": {
+        "queued": {
+          "type": "boolean",
+          "description": "Whether speech synthesis was started."
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "idle",
+            "listening",
+            "processing",
+            "speaking",
+            "error"
+          ],
+          "description": "Current assistant state."
+        },
+        "reason": {
+          "type": "string",
+          "description": "Why speech was not started, for example tts disabled."
+        }
+      }
+    },
+    "VoiceStateData": {
+      "title": "VoiceStateData",
+      "description": "Payload of event:voice-state.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "state",
+        "at"
+      ],
+      "properties": {
+        "state": {
+          "type": "string",
+          "enum": [
+            "idle",
+            "listening",
+            "processing",
+            "speaking",
+            "error"
+          ],
+          "description": "New assistant state."
+        },
+        "previous": {
+          "type": "string",
+          "enum": [
+            "idle",
+            "listening",
+            "processing",
+            "speaking",
+            "error"
+          ],
+          "description": "Previous assistant state."
+        },
+        "reason": {
+          "type": "string",
+          "description": "Optional transition explanation."
+        },
+        "at": {
+          "type": "string",
+          "description": "Transition time in RFC 3339 format."
+        }
+      }
+    },
+    "WakeEventData": {
+      "title": "WakeEventData",
+      "description": "Payload of event:wake. The assistant overlay is raised for every wake source.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "source",
+        "at"
+      ],
+      "properties": {
+        "source": {
+          "type": "string",
+          "enum": [
+            "wake-word",
+            "push-to-talk",
+            "barge-in",
+            "hotkey",
+            "fixture"
+          ],
+          "description": "How listening was activated."
+        },
+        "confidence": {
+          "type": "number",
+          "description": "Detector confidence between 0 and 1 when available."
+        },
+        "at": {
+          "type": "string",
+          "description": "Wake time in RFC 3339 format."
+        }
+      }
+    },
+    "TranscriptEventData": {
+      "title": "TranscriptEventData",
+      "description": "Payload of event:transcript. Only final transcripts matter to the command router.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "text",
+        "final",
+        "source",
+        "at"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Stable transcript id."
+        },
+        "text": {
+          "type": "string",
+          "description": "Recognised text, local only."
+        },
+        "final": {
+          "type": "boolean",
+          "description": "True for a completed utterance."
+        },
+        "confidence": {
+          "type": "number",
+          "description": "Recogniser confidence between 0 and 1 when available."
+        },
+        "source": {
+          "type": "string",
+          "enum": [
+            "voice",
+            "fixture"
+          ],
+          "description": "Where the transcript originated."
+        },
+        "at": {
+          "type": "string",
+          "description": "Transcript time in RFC 3339 format."
+        }
+      }
+    },
+    "SettingsSetParams": {
+      "title": "SettingsSetParams",
+      "description": "Parameters for settings.set. Send any subset of known voice settings keys; the core merges them and returns the validated settings.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "voiceEnabled": {
+          "type": "boolean",
+          "description": "New value for voiceEnabled."
+        },
+        "wakeWordEnabled": {
+          "type": "boolean",
+          "description": "New value for wakeWordEnabled."
+        },
+        "wakePhrase": {
+          "type": "string",
+          "description": "New value for wakePhrase."
+        },
+        "ttsEnabled": {
+          "type": "boolean",
+          "description": "New value for ttsEnabled."
+        },
+        "ttsVoice": {
+          "type": "string",
+          "description": "New value for ttsVoice."
+        },
+        "debugLogTranscripts": {
+          "type": "boolean",
+          "description": "New value for debugLogTranscripts."
+        },
+        "hotkey": {
+          "type": "string",
+          "description": "New value for hotkey."
+        },
+        "autostart": {
+          "type": "boolean",
+          "description": "New value for autostart."
+        },
+        "onlineAI": {
+          "type": "boolean",
+          "description": "New value for onlineAI."
+        },
+        "key": {
+          "type": "string",
+          "description": "Legacy single-setting key (one of the voice setting field names)."
+        },
+        "value": {
+          "description": "Legacy single-setting value used with key."
+        }
+      }
+    }
+  }
+}

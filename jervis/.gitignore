@@ -25,6 +25,9 @@ core/bin/
 models/*
 !models/README.md
 
+# MediaPipe WASM runtime copied from node_modules at build time
+apps/desktop/public/mediapipe/
+
 # --- Logs / editor / OS ---
 logs/
 *.log

@@ -10,6 +10,12 @@ export const DeleteObjectActionSchema = z.strictObject({
   "target": TargetRefSchema
 });
 export type DeleteObjectAction = z.infer<typeof DeleteObjectActionSchema>;
+/** Convert a parametric object to a free baked mesh. Undoing the bake restores the parametric form. */
+export const BakeMeshActionSchema = z.strictObject({
+  "type": z.enum(["BAKE_MESH"]).describe("Action type."),
+  "target": TargetRefSchema
+});
+export type BakeMeshAction = z.infer<typeof BakeMeshActionSchema>;
 /** UndoAction */
 export const UndoActionSchema = z.strictObject({
   "type": z.enum(["UNDO"]).describe("Undo the last history entry.")
@@ -17,7 +23,7 @@ export const UndoActionSchema = z.strictObject({
 export type UndoAction = z.infer<typeof UndoActionSchema>;
 /** RedoAction */
 export const RedoActionSchema = z.strictObject({
-  "type": z.enum(["REDO"]).describe("Redo the last undone entry.")
+  "type": z.enum(["REDO"]).describe("Redo the last undone history entry.")
 });
 export type RedoAction = z.infer<typeof RedoActionSchema>;
 /** ClarifyAction */
@@ -38,6 +44,12 @@ export const PingResultSchema = z.strictObject({
   "echo": z.string().describe("The echo value from the request, when provided.").optional()
 });
 export type PingResult = z.infer<typeof PingResultSchema>;
+/** A camera pose in millimetres. */
+export const CameraStateSchema = z.strictObject({
+  "position": z.array(z.number()).length(3),
+  "target": z.array(z.number()).length(3)
+});
+export type CameraState = z.infer<typeof CameraStateSchema>;
 /** A JSON-RPC style error. Codes: -32700 parse, -32600 invalid request, -32601 method not found, -32602 invalid params, -32603 internal. */
 export const ErrorBodySchema = z.strictObject({
   "code": z.number().int().describe("Numeric error code."),
@@ -72,6 +84,134 @@ export type AppearancePatch = z.infer<typeof AppearancePatchSchema>;
 /** Three numbers. */
 export const Vec3Schema = z.array(z.number()).length(3);
 export type Vec3 = z.infer<typeof Vec3Schema>;
+/** Tessellation counts for a parametric object. Bounds come from the object registry. */
+export const ResolutionSchema = z.strictObject({
+  "uSegments": z.number().int().min(2).max(512),
+  "vSegments": z.number().int().min(1).max(256)
+});
+export type Resolution = z.infer<typeof ResolutionSchema>;
+/** A free mesh produced by baking. Vertex edits convert parametric objects to this form; undoing the bake restores the parameters. */
+export const BakedMeshSchema = z.strictObject({
+  "positions": z.array(z.number()).describe("x, y, z per vertex, in millimetres."),
+  "indices": z.array(z.number().int().min(0)).describe("Triangle indices into positions."),
+  "polyFaces": z.array(z.array(z.number().int().min(0))).optional(),
+  "quads": z.array(z.array(z.number().int().min(0))).optional(),
+  "featureEdges": z.array(z.number().int().min(0)).optional(),
+  "uvs": z.array(z.number()).optional()
+});
+export type BakedMesh = z.infer<typeof BakedMeshSchema>;
+/** Cross-section plane state. The plane is axis aligned and measured in millimetres from the origin. */
+export const SectionStateSchema = z.strictObject({
+  "enabled": z.boolean(),
+  "axis": z.enum(["x", "y", "z"]),
+  "offset": z.number()
+});
+export type SectionState = z.infer<typeof SectionStateSchema>;
+/** Persisted voice, assistant and shell preferences. */
+export const VoiceSettingsSchema = z.strictObject({
+  "voiceEnabled": z.boolean().describe("Start the voice pipeline when the core starts."),
+  "wakeWordEnabled": z.boolean().describe("Listen for the wake phrase while idle."),
+  "wakePhrase": z.string().describe("Wake phrase used by the wake word detector and transcript stripper."),
+  "ttsEnabled": z.boolean().describe("Speak assistant replies through local text-to-speech."),
+  "ttsVoice": z.string().describe("Optional local voice name; empty selects the system default."),
+  "debugLogTranscripts": z.boolean().describe("Write transcript text to the local debug log. Off by default."),
+  "hotkey": z.string().describe("Global assistant hotkey, for example Ctrl+Alt+J."),
+  "autostart": z.boolean().describe("Register Jervis to start hidden in the tray at login."),
+  "onlineAI": z.boolean().describe("Whether unmatched commands may use online AI in phase 8. Off by default.")
+});
+export type VoiceSettings = z.infer<typeof VoiceSettingsSchema>;
+/** Parameters for settings.get. Omit key to receive all voice settings. */
+export const SettingsGetParamsSchema = z.strictObject({
+  "key": z.string().describe("A known settings key, or omitted for the full settings object.").optional()
+});
+export type SettingsGetParams = z.infer<typeof SettingsGetParamsSchema>;
+/** Result of settings.get. Carries settings for an all-keys read, or key/value for a single read. */
+export const SettingsGetResultSchema = z.strictObject({
+  "key": z.string().describe("The requested key, when one was supplied.").optional(),
+  "value": z.unknown().describe("The requested value, when one was supplied.").optional(),
+  "settings": VoiceSettingsSchema.optional()
+});
+export type SettingsGetResult = z.infer<typeof SettingsGetResultSchema>;
+/** Result of settings.set with the complete validated settings object. */
+export const SettingsSetResultSchema = z.strictObject({
+  "ok": z.boolean().describe("Always true on success."),
+  "settings": VoiceSettingsSchema
+});
+export type SettingsSetResult = z.infer<typeof SettingsSetResultSchema>;
+/** Parameters for voice.start. Default mode is wake. */
+export const VoiceStartParamsSchema = z.strictObject({
+  "mode": z.enum(["wake", "push-to-talk"]).describe("wake arms the wake phrase; push-to-talk listens for one utterance immediately.").optional()
+});
+export type VoiceStartParams = z.infer<typeof VoiceStartParamsSchema>;
+/** Result of voice.start. */
+export const VoiceStartResultSchema = z.strictObject({
+  "active": z.boolean().describe("Whether the microphone pipeline is running."),
+  "mode": z.enum(["wake", "push-to-talk"]).describe("Requested listening mode."),
+  "microphone": z.boolean().describe("Whether audio capture opened successfully."),
+  "wakeWord": z.boolean().describe("Whether the wake word detector is available."),
+  "state": z.enum(["idle", "listening", "processing", "speaking", "error"]).describe("Current assistant state."),
+  "reason": z.string().describe("Optional explanation, for example when the microphone is unavailable.").optional()
+});
+export type VoiceStartResult = z.infer<typeof VoiceStartResultSchema>;
+/** Result of voice.stop. */
+export const VoiceStopResultSchema = z.strictObject({
+  "active": z.boolean().describe("Always false after stopping."),
+  "state": z.enum(["idle", "listening", "processing", "speaking", "error"]).describe("Current assistant state."),
+  "reason": z.string().describe("Optional explanation.").optional()
+});
+export type VoiceStopResult = z.infer<typeof VoiceStopResultSchema>;
+/** Parameters for voice.speak. */
+export const VoiceSpeakParamsSchema = z.strictObject({
+  "text": z.string().describe("Short confirmation or reply to speak locally.")
+});
+export type VoiceSpeakParams = z.infer<typeof VoiceSpeakParamsSchema>;
+/** Result of voice.speak. Speech begins asynchronously and is cancelled by a newer request or barge-in. */
+export const VoiceSpeakResultSchema = z.strictObject({
+  "queued": z.boolean().describe("Whether speech synthesis was started."),
+  "state": z.enum(["idle", "listening", "processing", "speaking", "error"]).describe("Current assistant state."),
+  "reason": z.string().describe("Why speech was not started, for example tts disabled.").optional()
+});
+export type VoiceSpeakResult = z.infer<typeof VoiceSpeakResultSchema>;
+/** Payload of event:voice-state. */
+export const VoiceStateDataSchema = z.strictObject({
+  "state": z.enum(["idle", "listening", "processing", "speaking", "error"]).describe("New assistant state."),
+  "previous": z.enum(["idle", "listening", "processing", "speaking", "error"]).describe("Previous assistant state.").optional(),
+  "reason": z.string().describe("Optional transition explanation.").optional(),
+  "at": z.string().describe("Transition time in RFC 3339 format.")
+});
+export type VoiceStateData = z.infer<typeof VoiceStateDataSchema>;
+/** Payload of event:wake. The assistant overlay is raised for every wake source. */
+export const WakeEventDataSchema = z.strictObject({
+  "source": z.enum(["wake-word", "push-to-talk", "barge-in", "hotkey", "fixture"]).describe("How listening was activated."),
+  "confidence": z.number().describe("Detector confidence between 0 and 1 when available.").optional(),
+  "at": z.string().describe("Wake time in RFC 3339 format.")
+});
+export type WakeEventData = z.infer<typeof WakeEventDataSchema>;
+/** Payload of event:transcript. Only final transcripts matter to the command router. */
+export const TranscriptEventDataSchema = z.strictObject({
+  "id": z.string().describe("Stable transcript id."),
+  "text": z.string().describe("Recognised text, local only."),
+  "final": z.boolean().describe("True for a completed utterance."),
+  "confidence": z.number().describe("Recogniser confidence between 0 and 1 when available.").optional(),
+  "source": z.enum(["voice", "fixture"]).describe("Where the transcript originated."),
+  "at": z.string().describe("Transcript time in RFC 3339 format.")
+});
+export type TranscriptEventData = z.infer<typeof TranscriptEventDataSchema>;
+/** Parameters for settings.set. Send any subset of known voice settings keys; the core merges them and returns the validated settings. */
+export const SettingsSetParamsSchema = z.strictObject({
+  "voiceEnabled": z.boolean().describe("New value for voiceEnabled.").optional(),
+  "wakeWordEnabled": z.boolean().describe("New value for wakeWordEnabled.").optional(),
+  "wakePhrase": z.string().describe("New value for wakePhrase.").optional(),
+  "ttsEnabled": z.boolean().describe("New value for ttsEnabled.").optional(),
+  "ttsVoice": z.string().describe("New value for ttsVoice.").optional(),
+  "debugLogTranscripts": z.boolean().describe("New value for debugLogTranscripts.").optional(),
+  "hotkey": z.string().describe("New value for hotkey.").optional(),
+  "autostart": z.boolean().describe("New value for autostart.").optional(),
+  "onlineAI": z.boolean().describe("New value for onlineAI.").optional(),
+  "key": z.string().describe("Legacy single-setting key (one of the voice setting field names).").optional(),
+  "value": z.unknown().describe("Legacy single-setting value used with key.").optional()
+});
+export type SettingsSetParams = z.infer<typeof SettingsSetParamsSchema>;
 /** SetAppearanceAction */
 export const SetAppearanceActionSchema = z.strictObject({
   "type": z.enum(["SET_APPEARANCE"]).describe("Action type."),
@@ -79,6 +219,19 @@ export const SetAppearanceActionSchema = z.strictObject({
   "appearance": AppearancePatchSchema
 });
 export type SetAppearanceAction = z.infer<typeof SetAppearanceActionSchema>;
+/** Move one mesh vertex by a delta in object-local millimetres. */
+export const VertexMoveSchema = z.strictObject({
+  "index": z.number().int().min(0).describe("Vertex index in the mesh."),
+  "delta": Vec3Schema.describe("Local-space offset in millimetres.")
+});
+export type VertexMove = z.infer<typeof VertexMoveSchema>;
+/** Move mesh vertices in object-local millimetres. A parametric object is baked first, as one undoable step. */
+export const MoveVerticesActionSchema = z.strictObject({
+  "type": z.enum(["MOVE_VERTICES"]).describe("Action type."),
+  "target": TargetRefSchema,
+  "moves": z.array(VertexMoveSchema).min(1).max(10000).describe("One or more vertex moves applied atomically.")
+});
+export type MoveVerticesAction = z.infer<typeof MoveVerticesActionSchema>;
 /** Named parameters. Every value carries its unit; stored values are millimetres. */
 export const ParamMapSchema = z.record(z.string(), ParamValueSchema);
 export type ParamMap = z.infer<typeof ParamMapSchema>;
@@ -89,6 +242,13 @@ export const TransformSchema = z.strictObject({
   "scale": Vec3Schema
 });
 export type Transform = z.infer<typeof TransformSchema>;
+/** A partial placement update. Omitted components keep their current values. */
+export const TransformPatchSchema = z.strictObject({
+  "position": Vec3Schema.optional(),
+  "rotation": Vec3Schema.optional(),
+  "scale": Vec3Schema.optional()
+});
+export type TransformPatch = z.infer<typeof TransformPatchSchema>;
 /** CreateObjectAction */
 export const CreateObjectActionSchema = z.strictObject({
   "type": z.enum(["CREATE_OBJECT"]).describe("Action type."),
@@ -106,6 +266,16 @@ export const SetParamsActionSchema = z.strictObject({
   "params": ParamMapSchema
 });
 export type SetParamsAction = z.infer<typeof SetParamsActionSchema>;
+/** Move, rotate or scale an object. Absolute components set a value; translate/rotate/scaleBy are relative to the current transform. */
+export const TransformActionSchema = z.strictObject({
+  "type": z.enum(["TRANSFORM"]).describe("Action type."),
+  "target": TargetRefSchema,
+  "transform": TransformPatchSchema.optional(),
+  "translate": Vec3Schema.optional(),
+  "rotate": Vec3Schema.optional(),
+  "scaleBy": Vec3Schema.optional()
+});
+export type TransformAction = z.infer<typeof TransformActionSchema>;
 /** One created object: a parametric definition plus appearance and placement. */
 export const SceneObjectSchema = z.strictObject({
   "id": z.string().describe("Stable object id, referenced by command targets."),
@@ -114,11 +284,13 @@ export const SceneObjectSchema = z.strictObject({
   "params": ParamMapSchema,
   "appearance": AppearanceSchema,
   "transform": TransformSchema,
+  "resolution": ResolutionSchema.optional(),
+  "mesh": BakedMeshSchema.optional(),
   "createdAt": z.string().describe("Creation time, RFC 3339.")
 });
 export type SceneObject = z.infer<typeof SceneObjectSchema>;
 /** One command action. The type field discriminates the shape. */
-export const ActionSchema = z.discriminatedUnion("type", [CreateObjectActionSchema, DeleteObjectActionSchema, SetParamsActionSchema, SetAppearanceActionSchema, UndoActionSchema, RedoActionSchema, ClarifyActionSchema]);
+export const ActionSchema = z.discriminatedUnion("type", [CreateObjectActionSchema, DeleteObjectActionSchema, SetParamsActionSchema, SetAppearanceActionSchema, TransformActionSchema, BakeMeshActionSchema, MoveVerticesActionSchema, UndoActionSchema, RedoActionSchema, ClarifyActionSchema]);
 export type Action = z.infer<typeof ActionSchema>;
 
 /** A validated command envelope. AI never mutates the scene: it produces one of these, the Action Engine applies it, and the scene store records the patches. */
@@ -137,6 +309,18 @@ export const ServerEventSchema = z.strictObject({
   "data": z.unknown().describe("Event payload (any JSON value), validated per event name.").optional()
 });
 export type ServerEvent = z.infer<typeof ServerEventSchema>;
+
+/** A versioned project file. The scene is validated separately with scene.schema.json so a project can be opened read-only when only the scene version is ahead. */
+export const ProjectFileSchema = z.strictObject({
+  "schemaVersion": z.literal(1).describe("Project file schema version. Migrations are explicit and run in order."),
+  "id": z.string().describe("Stable project id, also the directory name under projects/."),
+  "name": z.string().describe("User-facing project name."),
+  "appVersion": z.string().describe("Jervis version that last wrote the file."),
+  "savedAt": z.string().describe("Save time, RFC 3339."),
+  "scene": z.record(z.string(), z.unknown()).describe("The SceneDocument. Validated with scene.schema.json at every trust boundary."),
+  "camera": CameraStateSchema.describe("Optional saved camera pose. Camera moves are not history entries.").optional()
+});
+export type ProjectFile = z.infer<typeof ProjectFileSchema>;
 
 /** A request sent from the frontend (or any local client) to the core service over the token-secured WebSocket. */
 export const RequestEnvelopeSchema = z.strictObject({
@@ -161,6 +345,7 @@ export const SceneDocumentSchema = z.strictObject({
   "name": z.string().describe("User-facing document name."),
   "unit": z.literal("mm").describe("All geometry is stored in millimetres; display units are a setting."),
   "objects": z.array(SceneObjectSchema).describe("Objects in creation order. The last entry is $last."),
+  "section": SectionStateSchema.optional(),
   "createdAt": z.string().describe("Creation time, RFC 3339."),
   "updatedAt": z.string().describe("Last committed change, RFC 3339.")
 });
@@ -171,6 +356,10 @@ export const StatusDataSchema = z.strictObject({
   "core": z.string().describe("Core state, e.g. \"ready\"."),
   "version": z.string().describe("Core service version."),
   "online": z.boolean().describe("Whether online AI mode is currently available."),
-  "startedAt": z.string().describe("Core start time in RFC 3339 format.")
+  "startedAt": z.string().describe("Core start time in RFC 3339 format."),
+  "microphone": z.boolean().describe("Whether the voice pipeline has a microphone available.").optional(),
+  "voiceState": z.enum(["idle", "listening", "processing", "speaking", "error"]).describe("Current assistant state.").optional(),
+  "wakeWord": z.boolean().describe("Whether the wake word detector is available.").optional(),
+  "tts": z.boolean().describe("Whether local text-to-speech is available.").optional()
 });
 export type StatusData = z.infer<typeof StatusDataSchema>;

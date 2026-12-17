@@ -41,3 +41,112 @@
     background: rgb(124 156 255 / 0.3);
   }
 }
+
+/* The compact assistant overlay is a frameless transparent window; the panel
+ * inside draws its own background so the desktop shows through the corners. */
+body.jv-assistant {
+  background: transparent;
+  background-image: none;
+}
+
+body.jv-assistant #root {
+  background: transparent;
+}
+
+.assistant-shell {
+  border-radius: 20px;
+}
+
+.assistant-orb {
+  --orb: var(--color-dim);
+  position: relative;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: 9999px;
+  background:
+    radial-gradient(circle at 35% 30%, rgb(255 255 255 / 0.55), transparent 55%),
+    var(--orb);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.12);
+  transition:
+    background 200ms ease,
+    box-shadow 200ms ease;
+}
+
+.assistant-orb--ok {
+  --orb: var(--color-ok);
+}
+.assistant-orb--warn {
+  --orb: var(--color-warn);
+}
+.assistant-orb--accent {
+  --orb: var(--color-accent-2);
+}
+.assistant-orb--bad {
+  --orb: var(--color-bad);
+}
+.assistant-orb--idle {
+  --orb: var(--color-dim);
+}
+
+@keyframes jv-orb-listen {
+  0%,
+  100% {
+    box-shadow:
+      inset 0 0 0 1px rgb(255 255 255 / 0.12),
+      0 0 0 0 rgb(74 222 128 / 0.45);
+  }
+  70% {
+    box-shadow:
+      inset 0 0 0 1px rgb(255 255 255 / 0.12),
+      0 0 0 9px rgb(74 222 128 / 0);
+  }
+}
+
+@keyframes jv-orb-process {
+  0% {
+    transform: rotate(0deg) scale(0.94);
+  }
+  50% {
+    transform: rotate(180deg) scale(1);
+  }
+  100% {
+    transform: rotate(360deg) scale(0.94);
+  }
+}
+
+@keyframes jv-orb-speak {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.12);
+  }
+}
+
+@keyframes jv-orb-error {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  25% {
+    transform: translateX(-2px);
+  }
+  75% {
+    transform: translateX(2px);
+  }
+}
+
+.assistant-orb--listening {
+  animation: jv-orb-listen 1.4s ease-out infinite;
+}
+.assistant-orb--processing {
+  animation: jv-orb-process 1.3s linear infinite;
+}
+.assistant-orb--speaking {
+  animation: jv-orb-speak 620ms ease-in-out infinite;
+}
+.assistant-orb--error {
+  animation: jv-orb-error 360ms ease-in-out infinite;
+}

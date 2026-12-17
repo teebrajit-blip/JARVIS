@@ -1,4 +1,4 @@
-import { StatusDataSchema, type PingResult } from "@jervis/schemas";
+import { StatusDataSchema, type PingResult, type ServerEvent } from "@jervis/schemas";
 import { create } from "zustand";
 
 import { CoreClient, type ConnectionState, type CoreEndpoint } from "../lib/ipc/client";
@@ -23,6 +23,8 @@ interface CoreStore {
   logs: LogLine[];
   error: string | null;
   start: () => Promise<void>;
+  /** Call a core method; callers validate the result with a schema. */
+  call: (method: string, params?: Record<string, unknown>) => Promise<unknown>;
   ping: (echo?: string) => Promise<void>;
   reconnect: () => void;
   clearLogs: () => void;
@@ -31,6 +33,15 @@ interface CoreStore {
 let client: CoreClient | null = null;
 let startPromise: Promise<void> | null = null;
 let logSeq = 0;
+
+type CoreEventListener = (event: ServerEvent) => void;
+const coreEventListeners = new Set<CoreEventListener>();
+
+/** Subscribe to every validated core event. Returns an unsubscribe function. */
+export function subscribeCoreEvents(listener: CoreEventListener): () => void {
+  coreEventListeners.add(listener);
+  return () => coreEventListeners.delete(listener);
+}
 
 function logLine(level: LogLevel, text: string): LogLine {
   return {
@@ -104,6 +115,7 @@ export const useCoreStore = create<CoreStore>((set, get) => {
               if (connection === "closed") appendLog("warn", "Core connection closed");
             },
             onEvent: (event) => {
+              for (const listener of [...coreEventListeners]) listener(event);
               if (event.event === "status") {
                 const status = StatusDataSchema.safeParse(event.data);
                 if (status.success) {
@@ -136,6 +148,11 @@ export const useCoreStore = create<CoreStore>((set, get) => {
       } finally {
         startPromise = null;
       }
+    },
+
+    call: async (method, params) => {
+      if (!client) throw new Error("Core client has not started");
+      return client.call(method, params);
     },
 
     ping: async (echo) => {

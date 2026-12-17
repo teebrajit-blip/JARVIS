@@ -1,5 +1,9 @@
-// @jervis/renderer — phase 3.
+// @jervis/renderer — the pure Three.js view.
 //
-// A pure view: it reads the scene and never writes to it. Fat lines for
-// edges, instanced vertex markers, BVH picking and adaptive quality.
-export {};
+// It builds drawable resources from SceneDocument snapshots and reports clicks
+// back to the caller. It never mutates the document, so the same renderer can
+// be reused for thumbnails, exports and screenshot tests.
+export * from "./build";
+export * from "./gesture";
+export * from "./palette";
+export * from "./view";

@@ -6,6 +6,18 @@
 // grammar, the properties panel and the Gemini prompt keep one source of truth.
 import type { ParamMap } from "@jervis/schemas";
 
+import {
+  coneMesh,
+  cubeMesh,
+  cylinderMesh,
+  mobiusMesh,
+  pentagonMesh,
+  sphereMesh,
+  torusMesh,
+  type NumericParams,
+} from "./generators";
+import type { IndexedMesh } from "./mesh";
+
 export interface ParamSpec {
   /** Inclusive lower bound in millimetres. */
   min: number;
@@ -37,6 +49,16 @@ export interface ObjectTypeSpec {
   /** Stored parameters, always in millimetres. */
   params: Readonly<Record<string, ParamSpec>>;
   capabilities: ObjectCapabilities;
+  /** How the renderer shades the surface. */
+  shading: "smooth" | "flat";
+  /**
+   * Internal tessellation defaults. Counts are not stored parameters yet: the
+   * parametric editor that exposes them is phase 9, while phase 3 needs stable
+   * resolutions. Generators also accept the counts for tests.
+   */
+  tessellation: { uSegments: number; vSegments: number };
+  /** Pure generator, in millimetres. Every registry type must render. */
+  generate: (params: NumericParams) => IndexedMesh;
 }
 
 const NO_DIAGONALS: ObjectCapabilities = {
@@ -60,6 +82,9 @@ export const OBJECT_TYPES: Readonly<Record<string, ObjectTypeSpec>> = {
       sideLength: length(1, 10_000, 50, ["side length", "side", "edge length", "edge"]),
     },
     capabilities: { ...NO_DIAGONALS, faceDiagonals: true, bodyDiagonals: true },
+    shading: "flat",
+    tessellation: { uSegments: 1, vSegments: 1 },
+    generate: cubeMesh,
   },
   sphere: {
     type: "sphere",
@@ -70,6 +95,9 @@ export const OBJECT_TYPES: Readonly<Record<string, ObjectTypeSpec>> = {
       radius: length(1, 5_000, 30, ["radius"]),
     },
     capabilities: { ...NO_DIAGONALS },
+    shading: "smooth",
+    tessellation: { uSegments: 48, vSegments: 24 },
+    generate: sphereMesh,
   },
   cylinder: {
     type: "cylinder",
@@ -81,6 +109,9 @@ export const OBJECT_TYPES: Readonly<Record<string, ObjectTypeSpec>> = {
       height: length(1, 10_000, 60, ["height", "tall"]),
     },
     capabilities: { ...NO_DIAGONALS },
+    shading: "flat",
+    tessellation: { uSegments: 64, vSegments: 1 },
+    generate: cylinderMesh,
   },
   cone: {
     type: "cone",
@@ -92,6 +123,9 @@ export const OBJECT_TYPES: Readonly<Record<string, ObjectTypeSpec>> = {
       height: length(1, 10_000, 60, ["height", "tall"]),
     },
     capabilities: { ...NO_DIAGONALS },
+    shading: "flat",
+    tessellation: { uSegments: 64, vSegments: 1 },
+    generate: coneMesh,
   },
   torus: {
     type: "torus",
@@ -103,6 +137,9 @@ export const OBJECT_TYPES: Readonly<Record<string, ObjectTypeSpec>> = {
       tubeRadius: length(1, 2_500, 12, ["tube radius", "tube", "thickness"]),
     },
     capabilities: { ...NO_DIAGONALS, quadDiagonals: true },
+    shading: "smooth",
+    tessellation: { uSegments: 64, vSegments: 24 },
+    generate: torusMesh,
   },
   mobius: {
     type: "mobius",
@@ -114,6 +151,9 @@ export const OBJECT_TYPES: Readonly<Record<string, ObjectTypeSpec>> = {
       radius: length(1, 5_000, 20, ["radius"]),
     },
     capabilities: { ...NO_DIAGONALS, quadDiagonals: true, orientable: false },
+    shading: "flat",
+    tessellation: { uSegments: 96, vSegments: 8 },
+    generate: mobiusMesh,
   },
   pentagon: {
     type: "pentagon",
@@ -124,6 +164,9 @@ export const OBJECT_TYPES: Readonly<Record<string, ObjectTypeSpec>> = {
       sideLength: length(1, 10_000, 40, ["side length", "side", "edge length", "edge"]),
     },
     capabilities: { ...NO_DIAGONALS, faceDiagonals: true },
+    shading: "flat",
+    tessellation: { uSegments: 5, vSegments: 1 },
+    generate: pentagonMesh,
   },
 };
 
@@ -160,4 +203,13 @@ export function defaultParams(spec: ObjectTypeSpec): ParamMap {
 /** The parameter a bare size ("create a 5 cm cube") applies to. */
 export function primaryParam(spec: ObjectTypeSpec): string | undefined {
   return Object.keys(spec.params)[0];
+}
+
+/** True when diagonals exist for this object, so the panel can hide the control. */
+export function hasDiagonals(spec: ObjectTypeSpec): boolean {
+  return (
+    spec.capabilities.faceDiagonals ||
+    spec.capabilities.bodyDiagonals ||
+    spec.capabilities.quadDiagonals
+  );
 }

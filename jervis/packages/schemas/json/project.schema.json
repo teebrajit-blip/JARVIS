@@ -1,0 +1,63 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://jervis.local/schemas/project/project.schema.json",
+  "title": "ProjectFile",
+  "description": "A versioned project file. The scene is validated separately with scene.schema.json so a project can be opened read-only when only the scene version is ahead.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "id", "name", "appVersion", "savedAt", "scene"],
+  "properties": {
+    "schemaVersion": {
+      "type": "integer",
+      "const": 1,
+      "description": "Project file schema version. Migrations are explicit and run in order."
+    },
+    "id": {
+      "type": "string",
+      "description": "Stable project id, also the directory name under projects/."
+    },
+    "name": {
+      "type": "string",
+      "description": "User-facing project name."
+    },
+    "appVersion": {
+      "type": "string",
+      "description": "Jervis version that last wrote the file."
+    },
+    "savedAt": {
+      "type": "string",
+      "description": "Save time, RFC 3339."
+    },
+    "scene": {
+      "type": "object",
+      "additionalProperties": true,
+      "description": "The SceneDocument. Validated with scene.schema.json at every trust boundary."
+    },
+    "camera": {
+      "$ref": "#/$defs/CameraState",
+      "description": "Optional saved camera pose. Camera moves are not history entries."
+    }
+  },
+  "$defs": {
+    "CameraState": {
+      "description": "A camera pose in millimetres.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["position", "target"],
+      "properties": {
+        "position": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 3,
+          "items": { "type": "number" }
+        },
+        "target": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 3,
+          "items": { "type": "number" }
+        }
+      }
+    }
+  }
+}

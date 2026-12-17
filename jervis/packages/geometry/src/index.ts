@@ -1,8 +1,12 @@
-// @jervis/geometry — pure geometry, phase 3.
+// @jervis/geometry — pure geometry.
 //
-// Phase 2 ships the object registry (types, defaults, capabilities) because the
-// command grammar and the action engine both need it. Generators, topology,
-// measurement and cross-sections land in phase 3. This package must never
-// import React, Three.js or touch the DOM, so it can run unchanged in a Web
-// Worker and in plain Node tests.
+// The object registry (types, defaults, capabilities) arrived in phase 2 so the
+// command grammar and the action engine could share one vocabulary. Phase 3
+// adds pure mesh generators, topology, diagonals and measurements. This package
+// must never import React, Three.js or touch the DOM, so it can run unchanged
+// in a Web Worker and in plain Node tests.
+export * from "./exporters";
+export * from "./generators";
+export * from "./mesh";
+export * from "./objects";
 export * from "./registry";

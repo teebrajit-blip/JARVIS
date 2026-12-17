@@ -1,4 +1,12 @@
-import { objectType, defaultParams, type ObjectTypeSpec } from "@jervis/geometry";
+import {
+  bakeMesh,
+  moveBakedVertices,
+  objectMesh,
+  objectType,
+  defaultParams,
+  type BakedMeshData,
+  type ObjectTypeSpec,
+} from "@jervis/geometry";
 import {
   createId,
   DEFAULT_APPEARANCE,
@@ -16,6 +24,8 @@ import {
   type SceneDocument,
   type SceneObject,
   type Transform,
+  type TransformAction,
+  type Vec3,
 } from "@jervis/schemas";
 
 import { toMillimetres } from "./units";
@@ -97,7 +107,14 @@ export function applyCommand(store: SceneStore, input: CommandEnvelope): Command
       (draft) => {
         for (const action of batch) applyAction(draft, action, context);
       },
-      { label, source: envelope.source, sessionId: envelope.sessionId },
+      {
+        label,
+        source: envelope.source,
+        sessionId: envelope.sessionId,
+        // A pointer drag sends many small TRANSFORMs under one sessionId;
+        // merge them so undo rewinds the whole drag in one step.
+        coalesce: envelope.sessionId !== undefined,
+      },
     );
     if (applied) entry = applied;
   };
@@ -181,6 +198,12 @@ function labelForAction(action: Action): string {
       return "Change parameters";
     case "SET_APPEARANCE":
       return "Change appearance";
+    case "TRANSFORM":
+      return "Transform object";
+    case "BAKE_MESH":
+      return "Bake mesh";
+    case "MOVE_VERTICES":
+      return "Move vertices";
     case "UNDO":
       return "Undo";
     case "REDO":
@@ -223,12 +246,64 @@ function applyAction(draft: SceneDocument, action: Action, context: TxContext): 
     case "SET_PARAMS": {
       for (const index of resolveIndexes(draft, action.target, context.selection)) {
         const object = draft.objects[index];
+        if (object.mesh) {
+          throw new CommandError(
+            `“${object.name}” is a free mesh; undo the bake to edit parameters.`,
+            "invalid-command",
+          );
+        }
         const spec = objectType(object.type);
         if (!spec) {
           throw new CommandError(`“${object.name}” has an unknown type “${object.type}”.`, "unknown-type");
         }
         object.params = normaliseParams(spec, action.params, object.params);
       }
+      return;
+    }
+
+    case "BAKE_MESH": {
+      for (const index of resolveIndexes(draft, action.target, context.selection)) {
+        bakeObject(draft.objects[index]);
+      }
+      return;
+    }
+
+    case "MOVE_VERTICES": {
+      const indexes = resolveIndexes(draft, action.target, context.selection);
+      if (indexes.length !== 1) {
+        throw new CommandError(
+          "Vertex moves need exactly one target object.",
+          "ambiguous",
+        );
+      }
+      const object = draft.objects[indexes[0]];
+      // Validate and ignore a no-op before baking: jitter below the dead zone
+      // must never turn a parametric object into a free mesh.
+      const meaningful = action.moves.filter((move) =>
+        move.delta.some((value) => value !== 0),
+      );
+      if (meaningful.length === 0) return;
+      const baked = object.mesh ?? bakeObject(object);
+      if (!baked) return;
+      const vertexCount = baked.positions.length / 3;
+      for (const move of meaningful) {
+        if (!Number.isInteger(move.index) || move.index < 0 || move.index >= vertexCount) {
+          throw new CommandError(
+            `“${object.name}” has no vertex ${move.index}.`,
+            "out-of-range",
+          );
+        }
+        if (!move.delta.every((value) => Number.isFinite(value))) {
+          throw new CommandError("Vertex movement must be finite numbers.", "invalid-command");
+        }
+      }
+      object.mesh = moveBakedVertices(
+        baked,
+        meaningful.map((move) => ({
+          index: move.index,
+          delta: [move.delta[0], move.delta[1], move.delta[2]] as [number, number, number],
+        })),
+      );
       return;
     }
 
@@ -240,12 +315,32 @@ function applyAction(draft: SceneDocument, action: Action, context: TxContext): 
       return;
     }
 
+    case "TRANSFORM": {
+      for (const index of resolveIndexes(draft, action.target, context.selection)) {
+        const object = draft.objects[index];
+        object.transform = transformOf(object.transform, action);
+      }
+      return;
+    }
+
     case "UNDO":
     case "REDO":
     case "CLARIFY":
-      // Handled by applyCommand, which controls history.
+      // Handled by applyCommand, or impossible for read-only actions.
       return;
   }
+}
+
+/** Convert a parametric object to a baked mesh in place; already-baked is a no-op. */
+function bakeObject(object: SceneObject): BakedMeshData | undefined {
+  if (object.mesh) return object.mesh;
+  if (!objectType(object.type)) {
+    throw new CommandError(`Unknown object type “${object.type}”.`, "unknown-type");
+  }
+  const baked = bakeMesh(objectMesh(object));
+  object.mesh = baked;
+  delete object.resolution;
+  return baked;
 }
 
 /** Resolve an object id, a name or $selected / $last / $all to indexes. */
@@ -278,6 +373,18 @@ export function resolveIndexes(
   );
   if (byName.length === 1) return byName;
   if (byName.length > 1) {
+    throw new CommandError(`“${target}” matches more than one object.`, "ambiguous");
+  }
+
+  // Fall back to the registry vocabulary: "rotate the mobius" should find the
+  // object named "Möbius band" even when the user did not say the full name.
+  const byType = objects.flatMap((object, index) => {
+    const spec = objectType(object.type);
+    const words = [object.type, spec?.label ?? "", ...(spec?.synonyms ?? [])].map(fold);
+    return words.includes(wanted) ? [index] : [];
+  });
+  if (byType.length === 1) return byType;
+  if (byType.length > 1) {
     throw new CommandError(`“${target}” matches more than one object.`, "ambiguous");
   }
   throw new CommandError(`No object called “${target}”.`, "not-found");
@@ -315,6 +422,53 @@ function cleanAppearance(patch: AppearancePatch | undefined): AppearancePatch {
     if (value !== undefined) (clean as Record<string, unknown>)[key] = value;
   }
   return clean;
+}
+
+/**
+ * Apply a TRANSFORM action. `transform` sets absolute components; `translate`,
+ * `rotate` and `scaleBy` are relative, which is what pointer drags and "rotate
+ * it 45 degrees" need.
+ */
+function transformOf(current: Transform, action: TransformAction): Transform {
+  if (!action.transform && !action.translate && !action.rotate && !action.scaleBy) {
+    throw new CommandError("A transform needs at least one change.", "invalid-command");
+  }
+
+  const next: Transform = {
+    position: [...current.position],
+    rotation: [...current.rotation],
+    scale: [...current.scale],
+  };
+
+  if (action.transform?.position) next.position = [...action.transform.position];
+  if (action.transform?.rotation) next.rotation = [...action.transform.rotation];
+  if (action.transform?.scale) next.scale = [...action.transform.scale];
+
+  if (action.translate) {
+    next.position = add(next.position, action.translate);
+  }
+  if (action.rotate) {
+    next.rotation = add(next.rotation, action.rotate).map(wrapDegrees) as Vec3;
+  }
+  if (action.scaleBy) {
+    next.scale = multiply(next.scale, action.scaleBy);
+  }
+
+  return checkedTransform(next);
+}
+
+function add(a: Vec3, b: Vec3): Vec3 {
+  return [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+}
+
+function multiply(a: Vec3, b: Vec3): Vec3 {
+  return [a[0] * b[0], a[1] * b[1], a[2] * b[2]];
+}
+
+/** Keep Euler angles in (-180, 180] so repeated drags stay readable. */
+function wrapDegrees(value: number): number {
+  const wrapped = ((value % 360) + 360) % 360;
+  return wrapped > 180 ? wrapped - 360 : wrapped;
 }
 
 function checkedTransform(transform: Transform): Transform {

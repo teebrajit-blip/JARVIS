@@ -7,4 +7,5 @@
 //   * the document is validated against the JSON Schema-derived Zod schema on
 //     every commit, undo, redo and load.
 export * from "./document";
+export * from "./project";
 export * from "./store";

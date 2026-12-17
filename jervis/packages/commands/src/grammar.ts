@@ -5,15 +5,19 @@ import type {
   CommandEnvelope,
   CreateObjectAction,
   ParamMap,
+  Vec3,
 } from "@jervis/schemas";
 
 import { normalise } from "./normalise";
-import type { LengthUnit } from "./units";
+import { toMillimetres, type LengthUnit } from "./units";
 
 const CREATE_VERB = /^(?:create|make|add|draw|insert|new|give me)\s+(.+)$/;
 const UNDO = /^undo\b/;
 const REDO = /^(?:redo|repeat)\b/;
 const DELETE = /^(?:delete|remove|erase|get rid of)\b\s*(.*)$/;
+const ROTATE = /^(?:rotate|turn|spin|twist)\b\s*(.*)$/;
+const SCALE = /^(?:scale|enlarge|shrink|magnify)\b\s*(.*)$/;
+const MOVE = /^(?:move|translate|shift|nudge)\b\s*(.*)$/;
 
 /**
  * The local grammar: deterministic, offline, and fast.
@@ -50,6 +54,9 @@ export function parseLocalCommand(input: string): CommandEnvelope | null {
 
   const appearance = appearanceActions(text);
   if (appearance) return envelope(raw, appearance);
+
+  const transform = transformActions(text);
+  if (transform) return envelope(raw, transform);
 
   const deletion = DELETE.exec(text);
   if (deletion) {
@@ -156,13 +163,136 @@ function lengthMatches(text: string): LengthMatch[] {
 }
 
 /**
+ * Transform phrases: rotate, scale, move and reset. These are the offline
+ * equivalents of dragging an object or editing the properties panel, and they
+ * all produce one TRANSFORM action against the named / selected object.
+ */
+function transformActions(text: string): Action[] | null {
+  const reset = resetAction(text);
+  if (reset) return [reset];
+
+  const makeScale = /^(?:make|turn)\b/.test(text) && /\b(?:big(?:ger)?|large|larger|small(?:er)?|tiny|tinier|half|size)\b/.test(text);
+  if (makeScale) {
+    const factor = scaleFactor(text, /\b(?:small(?:er)?|tiny|tinier)\b/.test(text) ? 0.8 : 1.25);
+    return [{ type: "TRANSFORM", target: targetFor(text), scaleBy: uniform(factor) }];
+  }
+
+  const rotate = ROTATE.exec(text);
+  if (rotate) {
+    const target = targetFor(text);
+    // Remove the target phrase (including any instance suffix such as "2")
+    // before reading the angle, so "rotate cube 2 by 15 degrees" is 15°/not 2°.
+    const body = target.startsWith("$")
+      ? rotate[1]
+      : rotate[1].replace(new RegExp(escapeRegex(target), "i"), " ");
+    const amount = firstNumber(body) ?? 45;
+    const axis = axisOf(body);
+    const direction = /\b(?:left|down|clockwise)\b/.test(body) ? -1 : 1;
+    const degrees: Vec3 = [0, 0, 0];
+    degrees[axis] = amount * direction;
+    return [{ type: "TRANSFORM", target, rotate: degrees }];
+  }
+
+  const scale = SCALE.exec(text);
+  if (scale) {
+    const shrinking = /\b(?:shrink|smaller|small|down|reduce)\b/.test(text);
+    const factor = scaleFactor(text, shrinking ? 0.8 : 1.25);
+    return [{ type: "TRANSFORM", target: targetFor(text), scaleBy: uniform(factor) }];
+  }
+
+  const move = MOVE.exec(text);
+  if (move) {
+    const rest = move[1];
+    const distance = lengthInMillimetres(rest) ?? 10;
+    const delta: Vec3 = [0, 0, 0];
+    if (/\bright\b/.test(rest)) delta[0] += distance;
+    if (/\bleft\b/.test(rest)) delta[0] -= distance;
+    if (/\bup\b|\babove\b/.test(rest)) delta[1] += distance;
+    if (/\bdown\b|\bbelow\b/.test(rest)) delta[1] -= distance;
+    if (/\b(?:forward|forwards|front)\b/.test(rest)) delta[2] -= distance;
+    if (/\b(?:back|backward|backwards|behind)\b/.test(rest)) delta[2] += distance;
+    if (delta[0] === 0 && delta[1] === 0 && delta[2] === 0) {
+      const axis = axisOf(rest);
+      delta[axis] += distance;
+    }
+    return [{ type: "TRANSFORM", target: targetFor(text), translate: delta }];
+  }
+
+  return null;
+}
+
+function resetAction(text: string): Action | null {
+  if (!/^(?:reset|clear|straighten)\b/.test(text)) return null;
+
+  const target = targetFor(text);
+  if (/\b(?:rotation|orientation)\b/.test(text) || /^straighten\b/.test(text)) {
+    return { type: "TRANSFORM", target, transform: { rotation: [0, 0, 0] } };
+  }
+  if (/\b(?:position|location|placement)\b/.test(text)) {
+    return { type: "TRANSFORM", target, transform: { position: [0, 0, 0] } };
+  }
+  if (/\b(?:scale|size)\b/.test(text)) {
+    return { type: "TRANSFORM", target, transform: { scale: [1, 1, 1] } };
+  }
+  if (/\b(?:transform|everything|all)\b/.test(text)) {
+    return {
+      type: "TRANSFORM",
+      target,
+      transform: { position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1] },
+    };
+  }
+  return null;
+}
+
+/** 0 = x, 1 = y, 2 = z. Spoken directions map to the intuitive axis. */
+function axisOf(text: string): 0 | 1 | 2 {
+  if (/\b(?:x|pitch)\b/.test(text) || /\b(?:up|down)\b/.test(text)) return 0;
+  if (/\b(?:z|roll|clockwise|counterclockwise|anticlockwise|tilt)\b/.test(text)) return 2;
+  return 1;
+}
+
+function scaleFactor(text: string, fallback: number): number {
+  const percent = /(\d+(?:\.\d+)?)\s*%/.exec(text);
+  if (percent) {
+    const value = Number(percent[1]) / 100;
+    if (/\b(?:small(?:er)?|tiny|tinier|shrink|reduce|down)\b/.test(text)) return clamp(1 - value, 0.01, 100);
+    if (/\b(?:big(?:ger)?|large|larger|enlarge|grow|up)\b/.test(text)) return clamp(1 + value, 0.01, 100);
+    return clamp(value, 0.01, 100);
+  }
+  const times = /(\d+(?:\.\d+)?)\s*(?:x|times)\b/.exec(text);
+  if (times) return clamp(Number(times[1]), 0.01, 100);
+  if (/\b(?:twice|double)\b/.test(text)) return 2;
+  if (/\b(?:thrice|triple)\b/.test(text)) return 3;
+  if (/\bhalf\b/.test(text)) return 0.5;
+  const bare = /(?:by|to)\s+(\d+(?:\.\d+)?)\b/.exec(text);
+  if (bare) return clamp(Number(bare[1]), 0.01, 100);
+  return fallback;
+}
+
+function firstNumber(text: string): number | undefined {
+  const match = /(-?\d+(?:\.\d+)?)/.exec(text);
+  return match ? Number(match[1]) : undefined;
+}
+
+function lengthInMillimetres(text: string): number | undefined {
+  const match = /(-?\d+(?:\.\d+)?)\s*(mm|cm|m|in)\b/.exec(text);
+  if (!match) return undefined;
+  const value = Number(match[1]);
+  return Number.isFinite(value) ? toMillimetres(Math.abs(value), match[2] as LengthUnit) : undefined;
+}
+
+function uniform(value: number): Vec3 {
+  return [value, value, value];
+}
+
+/**
  * Appearance phrases. Returns a SET_APPEARANCE action against the object the
  * sentence names, or the selected / last object when it names none.
  */
 function appearanceActions(text: string): Action[] | null {
   const patch = appearancePatch(text);
   if (Object.keys(patch).length === 0) return null;
-  return [{ type: "SET_APPEARANCE", target: targetForAppearance(text), appearance: patch }];
+  return [{ type: "SET_APPEARANCE", target: targetFor(text), appearance: patch }];
 }
 
 function appearancePatch(text: string): AppearancePatch {
@@ -218,14 +348,19 @@ function hasNegative(text: string): boolean {
   return /\b(?:hide|hidden|off|remove|without|disable|disabled|no)\b/.test(text);
 }
 
-function targetForAppearance(text: string): string {
+function targetFor(text: string): string {
   if (/\b(?:all|everything)\b/.test(text)) return "$all";
   if (/\b(?:it|this|that|selected|selection)\b/.test(text)) return "$selected";
 
   const spec = findObjectType(text);
   if (spec) {
     for (const synonym of spec.synonyms) {
-      const match = new RegExp(`\\b${escapeRegex(synonym)}\\b(?:\\s+(\\d+))?`).exec(text);
+      // A trailing number is an instance suffix ("cube 2"), not a measurement
+      // ("cube 30 degrees", "cube 5 cm"). Only treat it as part of the name
+      // when it is not followed by an angle, a unit or an axis.
+      const match = new RegExp(
+        `\\b${escapeRegex(synonym)}\\b(?:\\s+(\\d+)\\b(?!\\s*(?:°|degrees?\\b|deg\\b|mm\\b|cm\\b|m\\b|in\\b)))?`,
+      ).exec(text);
       if (match) return match[1] ? `${synonym} ${match[1]}` : synonym;
     }
     return spec.label;

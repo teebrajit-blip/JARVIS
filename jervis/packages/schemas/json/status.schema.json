@@ -22,6 +22,23 @@
     "startedAt": {
       "type": "string",
       "description": "Core start time in RFC 3339 format."
+    },
+    "microphone": {
+      "type": "boolean",
+      "description": "Whether the voice pipeline has a microphone available."
+    },
+    "voiceState": {
+      "type": "string",
+      "enum": ["idle", "listening", "processing", "speaking", "error"],
+      "description": "Current assistant state."
+    },
+    "wakeWord": {
+      "type": "boolean",
+      "description": "Whether the wake word detector is available."
+    },
+    "tts": {
+      "type": "boolean",
+      "description": "Whether local text-to-speech is available."
     }
   }
 }

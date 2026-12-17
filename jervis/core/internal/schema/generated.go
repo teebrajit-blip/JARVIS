@@ -13,13 +13,20 @@ type DeleteObjectAction struct {
 	Target TargetRef `json:"target"`
 }
 
+// BakeMeshAction Convert a parametric object to a free baked mesh. Undoing the bake restores the parametric form.
+type BakeMeshAction struct {
+	// Action type.
+	Type   string    `json:"type"`
+	Target TargetRef `json:"target"`
+}
+
 type UndoAction struct {
 	// Undo the last history entry.
 	Type string `json:"type"`
 }
 
 type RedoAction struct {
-	// Redo the last undone entry.
+	// Redo the last undone history entry.
 	Type string `json:"type"`
 }
 
@@ -42,6 +49,12 @@ type PingResult struct {
 	Time string `json:"time"`
 	// The echo value from the request, when provided.
 	Echo string `json:"echo,omitempty"`
+}
+
+// CameraState A camera pose in millimetres.
+type CameraState struct {
+	Position []float64 `json:"position"`
+	Target   []float64 `json:"target"`
 }
 
 // ErrorBody A JSON-RPC style error. Codes: -32700 parse, -32600 invalid request, -32601 method not found, -32602 invalid params, -32603 internal.
@@ -90,11 +103,209 @@ type Vec3 struct {
 	// no fields
 }
 
+// Resolution Tessellation counts for a parametric object. Bounds come from the object registry.
+type Resolution struct {
+	USegments int `json:"uSegments"`
+	VSegments int `json:"vSegments"`
+}
+
+// BakedMesh A free mesh produced by baking. Vertex edits convert parametric objects to this form; undoing the bake restores the parameters.
+type BakedMesh struct {
+	// x, y, z per vertex, in millimetres.
+	Positions []float64 `json:"positions"`
+	// Triangle indices into positions.
+	Indices      []int     `json:"indices"`
+	PolyFaces    [][]int   `json:"polyFaces,omitempty"`
+	Quads        [][]int   `json:"quads,omitempty"`
+	FeatureEdges []int     `json:"featureEdges,omitempty"`
+	Uvs          []float64 `json:"uvs,omitempty"`
+}
+
+// SectionState Cross-section plane state. The plane is axis aligned and measured in millimetres from the origin.
+type SectionState struct {
+	Enabled bool    `json:"enabled"`
+	Axis    string  `json:"axis"`
+	Offset  float64 `json:"offset"`
+}
+
+// VoiceSettings Persisted voice, assistant and shell preferences.
+type VoiceSettings struct {
+	// Start the voice pipeline when the core starts.
+	VoiceEnabled bool `json:"voiceEnabled"`
+	// Listen for the wake phrase while idle.
+	WakeWordEnabled bool `json:"wakeWordEnabled"`
+	// Wake phrase used by the wake word detector and transcript stripper.
+	WakePhrase string `json:"wakePhrase"`
+	// Speak assistant replies through local text-to-speech.
+	TTSEnabled bool `json:"ttsEnabled"`
+	// Optional local voice name; empty selects the system default.
+	TTSVoice string `json:"ttsVoice"`
+	// Write transcript text to the local debug log. Off by default.
+	DebugLogTranscripts bool `json:"debugLogTranscripts"`
+	// Global assistant hotkey, for example Ctrl+Alt+J.
+	Hotkey string `json:"hotkey"`
+	// Register Jervis to start hidden in the tray at login.
+	Autostart bool `json:"autostart"`
+	// Whether unmatched commands may use online AI in phase 8. Off by default.
+	OnlineAI bool `json:"onlineAI"`
+}
+
+// SettingsGetParams Parameters for settings.get. Omit key to receive all voice settings.
+type SettingsGetParams struct {
+	// A known settings key, or omitted for the full settings object.
+	Key string `json:"key,omitempty"`
+}
+
+// SettingsGetResult Result of settings.get. Carries settings for an all-keys read, or key/value for a single read.
+type SettingsGetResult struct {
+	// The requested key, when one was supplied.
+	Key string `json:"key,omitempty"`
+	// The requested value, when one was supplied.
+	Value    any            `json:"value,omitempty"`
+	Settings *VoiceSettings `json:"settings,omitempty"`
+}
+
+// SettingsSetResult Result of settings.set with the complete validated settings object.
+type SettingsSetResult struct {
+	// Always true on success.
+	Ok       bool          `json:"ok"`
+	Settings VoiceSettings `json:"settings"`
+}
+
+// VoiceStartParams Parameters for voice.start. Default mode is wake.
+type VoiceStartParams struct {
+	// wake arms the wake phrase; push-to-talk listens for one utterance immediately.
+	Mode string `json:"mode,omitempty"`
+}
+
+// VoiceStartResult Result of voice.start.
+type VoiceStartResult struct {
+	// Whether the microphone pipeline is running.
+	Active bool `json:"active"`
+	// Requested listening mode.
+	Mode string `json:"mode"`
+	// Whether audio capture opened successfully.
+	Microphone bool `json:"microphone"`
+	// Whether the wake word detector is available.
+	WakeWord bool `json:"wakeWord"`
+	// Current assistant state.
+	State string `json:"state"`
+	// Optional explanation, for example when the microphone is unavailable.
+	Reason string `json:"reason,omitempty"`
+}
+
+// VoiceStopResult Result of voice.stop.
+type VoiceStopResult struct {
+	// Always false after stopping.
+	Active bool `json:"active"`
+	// Current assistant state.
+	State string `json:"state"`
+	// Optional explanation.
+	Reason string `json:"reason,omitempty"`
+}
+
+// VoiceSpeakParams Parameters for voice.speak.
+type VoiceSpeakParams struct {
+	// Short confirmation or reply to speak locally.
+	Text string `json:"text"`
+}
+
+// VoiceSpeakResult Result of voice.speak. Speech begins asynchronously and is cancelled by a newer request or barge-in.
+type VoiceSpeakResult struct {
+	// Whether speech synthesis was started.
+	Queued bool `json:"queued"`
+	// Current assistant state.
+	State string `json:"state"`
+	// Why speech was not started, for example tts disabled.
+	Reason string `json:"reason,omitempty"`
+}
+
+// VoiceStateData Payload of event:voice-state.
+type VoiceStateData struct {
+	// New assistant state.
+	State string `json:"state"`
+	// Previous assistant state.
+	Previous string `json:"previous,omitempty"`
+	// Optional transition explanation.
+	Reason string `json:"reason,omitempty"`
+	// Transition time in RFC 3339 format.
+	At string `json:"at"`
+}
+
+// WakeEventData Payload of event:wake. The assistant overlay is raised for every wake source.
+type WakeEventData struct {
+	// How listening was activated.
+	Source string `json:"source"`
+	// Detector confidence between 0 and 1 when available.
+	Confidence float64 `json:"confidence,omitempty"`
+	// Wake time in RFC 3339 format.
+	At string `json:"at"`
+}
+
+// TranscriptEventData Payload of event:transcript. Only final transcripts matter to the command router.
+type TranscriptEventData struct {
+	// Stable transcript id.
+	ID string `json:"id"`
+	// Recognised text, local only.
+	Text string `json:"text"`
+	// True for a completed utterance.
+	Final bool `json:"final"`
+	// Recogniser confidence between 0 and 1 when available.
+	Confidence float64 `json:"confidence,omitempty"`
+	// Where the transcript originated.
+	Source string `json:"source"`
+	// Transcript time in RFC 3339 format.
+	At string `json:"at"`
+}
+
+// SettingsSetParams Parameters for settings.set. Send any subset of known voice settings keys; the core merges them and returns the validated settings.
+type SettingsSetParams struct {
+	// New value for voiceEnabled.
+	VoiceEnabled bool `json:"voiceEnabled,omitempty"`
+	// New value for wakeWordEnabled.
+	WakeWordEnabled bool `json:"wakeWordEnabled,omitempty"`
+	// New value for wakePhrase.
+	WakePhrase string `json:"wakePhrase,omitempty"`
+	// New value for ttsEnabled.
+	TTSEnabled bool `json:"ttsEnabled,omitempty"`
+	// New value for ttsVoice.
+	TTSVoice string `json:"ttsVoice,omitempty"`
+	// New value for debugLogTranscripts.
+	DebugLogTranscripts bool `json:"debugLogTranscripts,omitempty"`
+	// New value for hotkey.
+	Hotkey string `json:"hotkey,omitempty"`
+	// New value for autostart.
+	Autostart bool `json:"autostart,omitempty"`
+	// New value for onlineAI.
+	OnlineAI bool `json:"onlineAI,omitempty"`
+	// Legacy single-setting key (one of the voice setting field names).
+	Key string `json:"key,omitempty"`
+	// Legacy single-setting value used with key.
+	Value any `json:"value,omitempty"`
+}
+
 type SetAppearanceAction struct {
 	// Action type.
 	Type       string          `json:"type"`
 	Target     TargetRef       `json:"target"`
 	Appearance AppearancePatch `json:"appearance"`
+}
+
+// VertexMove Move one mesh vertex by a delta in object-local millimetres.
+type VertexMove struct {
+	// Vertex index in the mesh.
+	Index int `json:"index"`
+	// Local-space offset in millimetres.
+	Delta Vec3 `json:"delta"`
+}
+
+// MoveVerticesAction Move mesh vertices in object-local millimetres. A parametric object is baked first, as one undoable step.
+type MoveVerticesAction struct {
+	// Action type.
+	Type   string    `json:"type"`
+	Target TargetRef `json:"target"`
+	// One or more vertex moves applied atomically.
+	Moves []VertexMove `json:"moves"`
 }
 
 // ParamMap is a string-keyed map.
@@ -105,6 +316,13 @@ type Transform struct {
 	Position Vec3 `json:"position"`
 	Rotation Vec3 `json:"rotation"`
 	Scale    Vec3 `json:"scale"`
+}
+
+// TransformPatch A partial placement update. Omitted components keep their current values.
+type TransformPatch struct {
+	Position Vec3 `json:"position,omitempty"`
+	Rotation Vec3 `json:"rotation,omitempty"`
+	Scale    Vec3 `json:"scale,omitempty"`
 }
 
 type CreateObjectAction struct {
@@ -126,6 +344,17 @@ type SetParamsAction struct {
 	Params ParamMap  `json:"params"`
 }
 
+// TransformAction Move, rotate or scale an object. Absolute components set a value; translate/rotate/scaleBy are relative to the current transform.
+type TransformAction struct {
+	// Action type.
+	Type      string          `json:"type"`
+	Target    TargetRef       `json:"target"`
+	Transform *TransformPatch `json:"transform,omitempty"`
+	Translate Vec3            `json:"translate,omitempty"`
+	Rotate    Vec3            `json:"rotate,omitempty"`
+	ScaleBy   Vec3            `json:"scaleBy,omitempty"`
+}
+
 // SceneObject One created object: a parametric definition plus appearance and placement.
 type SceneObject struct {
 	// Stable object id, referenced by command targets.
@@ -133,10 +362,12 @@ type SceneObject struct {
 	// Unique user-facing name, e.g. "Cube", "Cube 2".
 	Name string `json:"name"`
 	// Registry type, e.g. "cube", "sphere", "mobius".
-	Type       string     `json:"type"`
-	Params     ParamMap   `json:"params"`
-	Appearance Appearance `json:"appearance"`
-	Transform  Transform  `json:"transform"`
+	Type       string      `json:"type"`
+	Params     ParamMap    `json:"params"`
+	Appearance Appearance  `json:"appearance"`
+	Transform  Transform   `json:"transform"`
+	Resolution *Resolution `json:"resolution,omitempty"`
+	Mesh       *BakedMesh  `json:"mesh,omitempty"`
 	// Creation time, RFC 3339.
 	CreatedAt string `json:"createdAt"`
 }
@@ -165,6 +396,24 @@ type ServerEvent struct {
 	Event string `json:"event"`
 	// Event payload (any JSON value), validated per event name.
 	Data any `json:"data,omitempty"`
+}
+
+// ProjectFile A versioned project file. The scene is validated separately with scene.schema.json so a project can be opened read-only when only the scene version is ahead.
+type ProjectFile struct {
+	// Project file schema version. Migrations are explicit and run in order.
+	SchemaVersion int `json:"schemaVersion"`
+	// Stable project id, also the directory name under projects/.
+	ID string `json:"id"`
+	// User-facing project name.
+	Name string `json:"name"`
+	// Jervis version that last wrote the file.
+	AppVersion string `json:"appVersion"`
+	// Save time, RFC 3339.
+	SavedAt string `json:"savedAt"`
+	// The SceneDocument. Validated with scene.schema.json at every trust boundary.
+	Scene map[string]any `json:"scene"`
+	// Optional saved camera pose. Camera moves are not history entries.
+	Camera *CameraState `json:"camera,omitempty"`
 }
 
 // RequestEnvelope A request sent from the frontend (or any local client) to the core service over the token-secured WebSocket.
@@ -198,6 +447,7 @@ type SceneDocument struct {
 	Unit string `json:"unit"`
 	// Objects in creation order. The last entry is $last.
 	Objects []SceneObject `json:"objects"`
+	Section *SectionState `json:"section,omitempty"`
 	// Creation time, RFC 3339.
 	CreatedAt string `json:"createdAt"`
 	// Last committed change, RFC 3339.
@@ -214,4 +464,12 @@ type StatusData struct {
 	Online bool `json:"online"`
 	// Core start time in RFC 3339 format.
 	StartedAt string `json:"startedAt"`
+	// Whether the voice pipeline has a microphone available.
+	Microphone bool `json:"microphone,omitempty"`
+	// Current assistant state.
+	VoiceState string `json:"voiceState,omitempty"`
+	// Whether the wake word detector is available.
+	WakeWord bool `json:"wakeWord,omitempty"`
+	// Whether local text-to-speech is available.
+	TTS bool `json:"tts,omitempty"`
 }

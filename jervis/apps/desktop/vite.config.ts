@@ -17,5 +17,26 @@ export default defineConfig({
   },
   build: {
     target: "chrome105",
+    chunkSizeWarningLimit: 900,
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes("node_modules/three/") || id.includes(".pnpm/three@")) {
+            return "three";
+          }
+          if (
+            id.includes("node_modules/react/") ||
+            id.includes("node_modules/react-dom/") ||
+            id.includes("node_modules/zustand/") ||
+            id.includes(".pnpm/react@") ||
+            id.includes(".pnpm/react-dom@") ||
+            id.includes(".pnpm/zustand@")
+          ) {
+            return "react";
+          }
+          return undefined;
+        },
+      },
+    },
   },
 });

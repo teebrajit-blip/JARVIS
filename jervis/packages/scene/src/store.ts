@@ -46,6 +46,7 @@ export class SceneStore {
   private selected: string[] = [];
   private undoStack: HistoryEntry[] = [];
   private redoStack: HistoryEntry[] = [];
+  private rev = 0;
   private readonly listeners = new Set<Listener>();
 
   constructor(document: SceneDocument = createSceneDocument()) {
@@ -74,6 +75,11 @@ export class SceneStore {
 
   get redoDepth(): number {
     return this.redoStack.length;
+  }
+
+  /** Monotonic scene revision. Selection and camera changes do not bump it. */
+  get revision(): number {
+    return this.rev;
   }
 
   /** Applied entries, oldest first. */
@@ -110,6 +116,7 @@ export class SceneStore {
     this.selected = [];
     this.undoStack = [];
     this.redoStack = [];
+    this.rev = 0;
     this.emit();
   }
 
@@ -161,6 +168,7 @@ export class SceneStore {
     // before the renderer or a project file sees it.
     this.doc = SceneDocumentSchema.parse(timestamped);
     this.pruneSelection();
+    this.rev += 1;
     this.emit();
     return entry;
   }
@@ -171,6 +179,7 @@ export class SceneStore {
     this.doc = SceneDocumentSchema.parse(applyPatches(this.doc, entry.inversePatches));
     this.redoStack.push(entry);
     this.pruneSelection();
+    this.rev += 1;
     this.emit();
     return entry;
   }
@@ -181,6 +190,7 @@ export class SceneStore {
     this.doc = SceneDocumentSchema.parse(applyPatches(this.doc, entry.patches));
     this.undoStack.push(entry);
     this.pruneSelection();
+    this.rev += 1;
     this.emit();
     return entry;
   }

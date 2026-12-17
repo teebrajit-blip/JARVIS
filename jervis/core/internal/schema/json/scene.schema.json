@@ -30,6 +30,9 @@
       "description": "Objects in creation order. The last entry is $last.",
       "items": { "$ref": "#/$defs/SceneObject" }
     },
+    "section": {
+      "$ref": "#/$defs/SectionState"
+    },
     "createdAt": {
       "type": "string",
       "description": "Creation time, RFC 3339."
@@ -66,6 +69,12 @@
         },
         "transform": {
           "$ref": "#/$defs/Transform"
+        },
+        "resolution": {
+          "$ref": "#/$defs/Resolution"
+        },
+        "mesh": {
+          "$ref": "#/$defs/BakedMesh"
         },
         "createdAt": {
           "type": "string",
@@ -149,12 +158,77 @@
         "scale": { "$ref": "#/$defs/Vec3" }
       }
     },
+    "TransformPatch": {
+      "description": "A partial placement update. Omitted components keep their current values.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "position": { "$ref": "#/$defs/Vec3" },
+        "rotation": { "$ref": "#/$defs/Vec3" },
+        "scale": { "$ref": "#/$defs/Vec3" }
+      }
+    },
     "Vec3": {
       "description": "Three numbers.",
       "type": "array",
       "minItems": 3,
       "maxItems": 3,
       "items": { "type": "number" }
+    },
+    "Resolution": {
+      "description": "Tessellation counts for a parametric object. Bounds come from the object registry.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["uSegments", "vSegments"],
+      "properties": {
+        "uSegments": { "type": "integer", "minimum": 2, "maximum": 512 },
+        "vSegments": { "type": "integer", "minimum": 1, "maximum": 256 }
+      }
+    },
+    "BakedMesh": {
+      "description": "A free mesh produced by baking. Vertex edits convert parametric objects to this form; undoing the bake restores the parameters.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["positions", "indices"],
+      "properties": {
+        "positions": {
+          "type": "array",
+          "description": "x, y, z per vertex, in millimetres.",
+          "items": { "type": "number" }
+        },
+        "indices": {
+          "type": "array",
+          "description": "Triangle indices into positions.",
+          "items": { "type": "integer", "minimum": 0 }
+        },
+        "polyFaces": {
+          "type": "array",
+          "items": { "type": "array", "items": { "type": "integer", "minimum": 0 } }
+        },
+        "quads": {
+          "type": "array",
+          "items": { "type": "array", "items": { "type": "integer", "minimum": 0 } }
+        },
+        "featureEdges": {
+          "type": "array",
+          "items": { "type": "integer", "minimum": 0 }
+        },
+        "uvs": {
+          "type": "array",
+          "items": { "type": "number" }
+        }
+      }
+    },
+    "SectionState": {
+      "description": "Cross-section plane state. The plane is axis aligned and measured in millimetres from the origin.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["enabled", "axis", "offset"],
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "axis": { "type": "string", "enum": ["x", "y", "z"] },
+        "offset": { "type": "number" }
+      }
     }
   }
 }

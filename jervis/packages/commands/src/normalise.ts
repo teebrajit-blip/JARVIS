@@ -64,7 +64,12 @@ export function normalise(input: string): string {
 
   const words = cleaned
     .split(" ")
-    .map((word) => word.replace(/^[^a-z0-9.]+|[^a-z0-9.%]+$/g, ""))
+    .map((word) => {
+      let token = word.replace(/^[^a-z0-9.]+|[^a-z0-9.%]+$/g, "");
+      // Strip a sentence period but keep decimal points ("0.5", "50%").
+      if (!/^\d+(?:\.\d+)?%?$/.test(token)) token = token.replace(/\.+$/, "");
+      return token;
+    })
     .filter(Boolean);
 
   const out: string[] = [];

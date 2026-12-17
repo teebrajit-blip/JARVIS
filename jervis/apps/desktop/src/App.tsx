@@ -1,13 +1,20 @@
 import { useEffect } from "react";
 
+import { AssistantSettings } from "./components/AssistantSettings";
 import { CommandBar } from "./components/CommandBar";
 import { IpcContract } from "./components/IpcContract";
 import { LogConsole } from "./components/LogConsole";
 import { PingPanel } from "./components/PingPanel";
+import { ProjectPanel } from "./components/ProjectPanel";
+import { PropertiesPanel } from "./components/PropertiesPanel";
 import { ScenePanel } from "./components/ScenePanel";
 import { StatusBar } from "./components/StatusBar";
+import { Viewport } from "./components/Viewport";
 import { useCoreStore } from "./state/useCoreStore";
+import { useGestureStore } from "./state/useGestureStore";
+import { useProjectStore } from "./state/useProjectStore";
 import { useSceneStore } from "./state/useSceneStore";
+import { takePendingActivation, useVoiceStore } from "./state/useVoiceStore";
 
 function Check({ ok, children }: { ok: boolean; children: React.ReactNode }) {
   return (
@@ -28,37 +35,70 @@ function Check({ ok, children }: { ok: boolean; children: React.ReactNode }) {
 
 function PhaseCard() {
   const objects = useSceneStore((state) => state.document.objects.length);
-  const undoDepth = useSceneStore((state) => state.undoDepth);
-  const redoDepth = useSceneStore((state) => state.redoDepth);
+  const status = useProjectStore((state) => state.status);
+  const voiceActive = useVoiceStore((state) => state.active);
+  const wakeWord = useVoiceStore((state) => state.wakeWord);
+  const tts = useVoiceStore((state) => state.tts);
+  const assistantState = useVoiceStore((state) => state.state);
+  const conversation = useVoiceStore((state) => state.conversation.entries.length);
+  const gestureEnabled = useGestureStore((state) => state.enabled);
+  const showOverlay = useVoiceStore((state) => state.showOverlay);
 
   return (
     <section className="rounded-2xl border border-line bg-panel/80 p-5">
-      <p className="text-[11px] uppercase tracking-[0.18em] text-accent">Phase 2 · Scene pipeline</p>
-      <h2 className="mt-2 text-lg font-semibold tracking-tight">Every change is a command</h2>
+      <p className="text-[11px] uppercase tracking-[0.18em] text-accent">
+        Phase 7 · Voice assistant
+      </p>
+      <h2 className="mt-2 text-lg font-semibold tracking-tight">Say “Hey Jervis”</h2>
       <p className="mt-2 text-xs leading-relaxed text-muted">
-        The scene is a single document. Commands are validated against shared schemas and
-        applied through one engine, which records Immer patches for undo and redo.
+        The local core owns the microphone, wake word, speech recognition and spoken
+        replies. Idle audio never leaves memory; only a final transcript reaches this
+        window and runs through the same deterministic command engine as typed input.
       </p>
       <ul className="mt-4 space-y-2">
-        <Check ok>One scene store; Immer patches for history</Check>
-        <Check ok>Typed command envelope, Zod-validated at the boundary</Check>
-        <Check ok>Offline grammar: create, appearance, delete, undo, redo</Check>
-        <Check ok>Selection lives outside the document</Check>
-        <Check ok={objects > 0}>Create something from the command bar</Check>
-        <Check ok={undoDepth > 0}>
-          Change history ({undoDepth} undo{redoDepth > 0 ? `, ${redoDepth} redo` : ""})
+        <Check ok={voiceActive}>Voice pipeline started from settings or autostart</Check>
+        <Check ok={wakeWord}>Wake word detector armed (models are optional)</Check>
+        <Check ok={assistantState === "listening" || assistantState === "processing" || assistantState === "speaking"}>
+          Wake Jervis by voice or with the global hotkey
         </Check>
+        <Check ok={conversation > 0}>
+          Ask “create a Möbius band”, then “save this creation”
+        </Check>
+        <Check ok={tts}>Local text-to-speech answers short confirmations</Check>
+        <Check ok={objects > 0 && status === "clean"}>
+          The spoken command produces the same scene and saved project as typing it
+        </Check>
+        <Check ok={gestureEnabled}>Gesture control and editing remain available</Check>
       </ul>
+      <button
+        type="button"
+        onClick={() => void showOverlay()}
+        className="mt-4 rounded-full border border-accent/40 bg-accent/10 px-3 py-1 text-[11px] text-ink transition hover:border-accent/70"
+      >
+        Open assistant overlay
+      </button>
     </section>
   );
 }
 
 export default function App() {
   const start = useCoreStore((state) => state.start);
+  const connection = useCoreStore((state) => state.connection);
+  const startProject = useProjectStore((state) => state.start);
+  const attachVoice = useVoiceStore((state) => state.attach);
+  const loadSettings = useVoiceStore((state) => state.loadSettings);
 
   useEffect(() => {
     void start();
   }, [start]);
+
+  useEffect(() => {
+    if (connection !== "open") return;
+    void startProject();
+    attachVoice({ controller: true });
+    void loadSettings();
+    void takePendingActivation();
+  }, [attachVoice, connection, loadSettings, startProject]);
 
   return (
     <div className="flex h-full flex-col">
@@ -66,10 +106,14 @@ export default function App() {
 
       <main className="grid min-h-0 flex-1 auto-rows-max grid-cols-1 content-start gap-4 overflow-y-auto px-6 py-5 lg:grid-cols-3">
         <div className="flex min-h-0 flex-col gap-4 lg:col-span-2">
+          <Viewport />
           <ScenePanel />
           <LogConsole />
         </div>
         <aside className="min-h-0 space-y-4 overflow-y-auto">
+          <ProjectPanel />
+          <AssistantSettings />
+          <PropertiesPanel />
           <PhaseCard />
           <PingPanel />
           <IpcContract />

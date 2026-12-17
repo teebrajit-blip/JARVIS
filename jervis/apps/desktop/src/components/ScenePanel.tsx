@@ -6,10 +6,7 @@ import { useSceneStore } from "../state/useSceneStore";
 import type { SceneObject } from "@jervis/scene";
 
 function paramLabel(key: string): string {
-  return key
-    .replace(/([A-Z])/g, " $1")
-    .replace(/^./, (character) => character.toLowerCase())
-    .trim();
+  return key.replace(/([A-Z])/g, " $1").toLowerCase().trim();
 }
 
 function tagsFor(object: SceneObject): string[] {

@@ -8,8 +8,5 @@
   "types": "./src/index.ts",
   "scripts": {
     "typecheck": "tsc --noEmit"
-  },
-  "dependencies": {
-    "@jervis/commands": "workspace:*"
   }
 }

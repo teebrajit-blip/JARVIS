@@ -233,6 +233,135 @@ describe("Action Engine: history operations", () => {
   });
 });
 
+describe("Action Engine: transforms", () => {
+  it("rotates a named object relative to its current rotation", () => {
+    const store = new SceneStore();
+    run(store, "create a cube");
+
+    const outcome = run(store, "rotate the cube 30 degrees around the y axis");
+    expect(outcome.ok).toBe(true);
+    expect(store.document.objects[0].transform.rotation).toEqual([0, 30, 0]);
+    expect(store.undoDepth).toBe(2);
+
+    store.undo();
+    expect(store.document.objects[0].transform.rotation).toEqual([0, 0, 0]);
+  });
+
+  it("sets absolute components, translates and scales", () => {
+    const store = new SceneStore();
+    run(store, "create a cube");
+
+    const absolute = applyCommand(
+      store,
+      envelope([
+        {
+          type: "TRANSFORM",
+          target: "cube",
+          transform: { position: [10, 20, 30], rotation: [45, 0, 0], scale: [2, 2, 2] },
+        },
+      ]),
+    );
+    expect(absolute.ok).toBe(true);
+    expect(store.document.objects[0].transform).toEqual({
+      position: [10, 20, 30],
+      rotation: [45, 0, 0],
+      scale: [2, 2, 2],
+    });
+
+    const relative = applyCommand(
+      store,
+      envelope([
+        {
+          type: "TRANSFORM",
+          target: "cube",
+          translate: [5, 0, 0],
+          rotate: [0, 30, 0],
+          scaleBy: [0.5, 0.5, 0.5],
+        },
+      ]),
+    );
+    expect(relative.ok).toBe(true);
+    expect(store.document.objects[0].transform).toEqual({
+      position: [15, 20, 30],
+      rotation: [45, 30, 0],
+      scale: [1, 1, 1],
+    });
+  });
+
+  it("wraps Euler angles into (-180, 180]", () => {
+    const store = new SceneStore();
+    run(store, "create a cube");
+    run(store, "rotate it 200 degrees around y");
+    expect(store.document.objects[0].transform.rotation).toEqual([0, -160, 0]);
+  });
+
+  it("resolves a numbered name and reports an ambiguous type", () => {
+    const store = new SceneStore();
+    run(store, "create a cube");
+    run(store, "create a cube");
+    expect(store.document.objects.map((object) => object.name)).toEqual(["Cube", "Cube 2"]);
+
+    // An exact name wins over the type fallback: "the cube" is Cube.
+    const exact = run(store, "rotate the cube 15 degrees");
+    expect(exact.ok).toBe(true);
+    expect(store.document.objects[0].transform.rotation).toEqual([0, 15, 0]);
+
+    // The numbered name picks one of them and the angle ignores that suffix.
+    const numbered = run(store, "rotate the cube 2 30 degrees");
+    expect(numbered.ok).toBe(true);
+    expect(store.document.objects[1].transform.rotation).toEqual([0, 30, 0]);
+
+    // A bare type with two instances and no exact-name match is ambiguous.
+    run(store, "create a Möbius band");
+    run(store, "create a Möbius band");
+    const ambiguous = run(store, "rotate the mobius 10 degrees");
+    expect(ambiguous.ok).toBe(false);
+    expect(ambiguous.message).toContain("more than one");
+    expect(store.document.objects[3].transform.rotation).toEqual([0, 0, 0]);
+  });
+
+  it("coalesces a pointer drag into one undoable entry", () => {
+    const store = new SceneStore();
+    run(store, "create a cube");
+    const id = store.document.objects[0].id;
+    const depth = store.undoDepth;
+
+    for (const dx of [10, 12, 14]) {
+      const outcome = applyCommand(store, {
+        schemaVersion: 1,
+        source: "mouse",
+        sessionId: "drag-1",
+        actions: [{ type: "TRANSFORM", target: id, rotate: [0, dx, 0] }],
+      });
+      expect(outcome.ok).toBe(true);
+    }
+
+    expect(store.undoDepth).toBe(depth + 1);
+    expect(store.document.objects[0].transform.rotation).toEqual([0, 36, 0]);
+    store.undo();
+    expect(store.document.objects[0].transform.rotation).toEqual([0, 0, 0]);
+  });
+
+  it("rejects an empty or invalid transform without touching the scene", () => {
+    const store = new SceneStore();
+    run(store, "create a cube");
+
+    const empty = applyCommand(
+      store,
+      envelope([{ type: "TRANSFORM", target: "cube" }]),
+    );
+    expect(empty.ok).toBe(false);
+    expect(store.document.objects[0].transform.rotation).toEqual([0, 0, 0]);
+
+    const negative = applyCommand(
+      store,
+      envelope([{ type: "TRANSFORM", target: "cube", scaleBy: [-1, 1, 1] }]),
+    );
+    expect(negative.ok).toBe(false);
+    expect(store.document.objects[0].transform.scale).toEqual([1, 1, 1]);
+  });
+});
+
 describe("Action Engine: trust boundary", () => {
   it("rejects a malformed envelope", () => {
     const store = new SceneStore();

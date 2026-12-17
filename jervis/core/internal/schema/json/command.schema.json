@@ -40,6 +40,9 @@
         { "$ref": "#/$defs/DeleteObjectAction" },
         { "$ref": "#/$defs/SetParamsAction" },
         { "$ref": "#/$defs/SetAppearanceAction" },
+        { "$ref": "#/$defs/TransformAction" },
+        { "$ref": "#/$defs/BakeMeshAction" },
+        { "$ref": "#/$defs/MoveVerticesAction" },
         { "$ref": "#/$defs/UndoAction" },
         { "$ref": "#/$defs/RedoAction" },
         { "$ref": "#/$defs/ClarifyAction" }
@@ -101,6 +104,62 @@
         }
       }
     },
+    "TransformAction": {
+      "description": "Move, rotate or scale an object. Absolute components set a value; translate/rotate/scaleBy are relative to the current transform.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "target"],
+      "properties": {
+        "type": { "type": "string", "enum": ["TRANSFORM"], "description": "Action type." },
+        "target": { "$ref": "#/$defs/TargetRef" },
+        "transform": {
+          "$ref": "https://jervis.local/schemas/scene/scene.schema.json#/$defs/TransformPatch"
+        },
+        "translate": { "$ref": "https://jervis.local/schemas/scene/scene.schema.json#/$defs/Vec3" },
+        "rotate": { "$ref": "https://jervis.local/schemas/scene/scene.schema.json#/$defs/Vec3" },
+        "scaleBy": { "$ref": "https://jervis.local/schemas/scene/scene.schema.json#/$defs/Vec3" }
+      }
+    },
+    "VertexMove": {
+      "description": "Move one mesh vertex by a delta in object-local millimetres.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["index", "delta"],
+      "properties": {
+        "index": { "type": "integer", "minimum": 0, "description": "Vertex index in the mesh." },
+        "delta": {
+          "$ref": "https://jervis.local/schemas/scene/scene.schema.json#/$defs/Vec3",
+          "description": "Local-space offset in millimetres."
+        }
+      }
+    },
+    "BakeMeshAction": {
+      "description": "Convert a parametric object to a free baked mesh. Undoing the bake restores the parametric form.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "target"],
+      "properties": {
+        "type": { "type": "string", "enum": ["BAKE_MESH"], "description": "Action type." },
+        "target": { "$ref": "#/$defs/TargetRef" }
+      }
+    },
+    "MoveVerticesAction": {
+      "description": "Move mesh vertices in object-local millimetres. A parametric object is baked first, as one undoable step.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "target", "moves"],
+      "properties": {
+        "type": { "type": "string", "enum": ["MOVE_VERTICES"], "description": "Action type." },
+        "target": { "$ref": "#/$defs/TargetRef" },
+        "moves": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 10000,
+          "items": { "$ref": "#/$defs/VertexMove" },
+          "description": "One or more vertex moves applied atomically."
+        }
+      }
+    },
     "UndoAction": {
       "type": "object",
       "additionalProperties": false,
@@ -114,7 +173,7 @@
       "additionalProperties": false,
       "required": ["type"],
       "properties": {
-        "type": { "type": "string", "enum": ["REDO"], "description": "Redo the last undone entry." }
+        "type": { "type": "string", "enum": ["REDO"], "description": "Redo the last undone history entry." }
       }
     },
     "ClarifyAction": {

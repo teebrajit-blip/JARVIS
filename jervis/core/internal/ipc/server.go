@@ -23,6 +23,9 @@ import (
 
 	"github.com/jervis/jervis/core/internal/logging"
 	"github.com/jervis/jervis/core/internal/schema"
+	"github.com/jervis/jervis/core/internal/settings"
+	"github.com/jervis/jervis/core/internal/storage"
+	"github.com/jervis/jervis/core/internal/voice"
 )
 
 // JSON-RPC style error codes.
@@ -43,6 +46,13 @@ type Config struct {
 	Version       string
 	Logger        *logging.Logger
 	PingInterval  time.Duration
+	// Storage is optional so transport tests can run without touching disk.
+	Storage *storage.Store
+	// Settings and Voice are optional so transport tests stay tiny. When both
+	// are present the server exposes settings.* and voice.* and broadcasts
+	// pipeline events.
+	Settings *settings.Service
+	Voice    *voice.Service
 }
 
 // Server is an http.Handler that upgrades /ws to a WebSocket and speaks the
@@ -50,6 +60,10 @@ type Config struct {
 type Server struct {
 	cfg       Config
 	startedAt time.Time
+
+	clientsMu sync.Mutex
+	clients   map[*wsWriter]struct{}
+	voiceOff  func()
 }
 
 // New validates the configuration and returns a ready server.
@@ -66,7 +80,24 @@ func New(cfg Config) (*Server, error) {
 	if cfg.Version == "" {
 		cfg.Version = "dev"
 	}
-	return &Server{cfg: cfg, startedAt: time.Now().UTC()}, nil
+	server := &Server{
+		cfg:       cfg,
+		startedAt: time.Now().UTC(),
+		clients:   map[*wsWriter]struct{}{},
+	}
+	if cfg.Voice != nil {
+		server.voiceOff = cfg.Voice.Subscribe(server.handleVoiceEvent)
+	}
+	return server, nil
+}
+
+// Close unsubscribes from the voice pipeline. Tests use it; the production
+// process exits immediately afterwards.
+func (s *Server) Close() {
+	if s.voiceOff != nil {
+		s.voiceOff()
+		s.voiceOff = nil
+	}
 }
 
 // Handler returns the HTTP routes. Only /ws and /healthz exist.
@@ -103,7 +134,9 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer conn.Close(websocket.StatusNormalClosure, "")
-	conn.SetReadLimit(1 << 20) // 1 MiB is far more than any command needs
+	// Commands are small; export.write carries base64 bytes from the webview,
+	// so the limit must be generous enough for a 4K PNG.
+	conn.SetReadLimit(64 << 20)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -112,6 +145,8 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 	defer s.cfg.Logger.Info("client disconnected", "origin", origin)
 
 	out := &wsWriter{conn: conn}
+	s.addClient(out)
+	defer s.removeClient(out)
 	s.sendStatus(ctx, out)
 
 	go s.keepAlive(ctx, conn)
@@ -130,15 +165,76 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) sendStatus(ctx context.Context, out *wsWriter) {
+	event := schema.ServerEvent{Event: "status", Data: s.statusData()}
+	if err := out.writeJSON(ctx, event); err != nil {
+		s.cfg.Logger.Warn("failed to send status event", "err", err)
+	}
+}
+
+func (s *Server) statusData() schema.StatusData {
 	status := schema.StatusData{
 		Core:      "ready",
 		Version:   s.cfg.Version,
 		Online:    false,
 		StartedAt: s.startedAt.Format(time.RFC3339),
 	}
-	event := schema.ServerEvent{Event: "status", Data: status}
-	if err := out.writeJSON(ctx, event); err != nil {
-		s.cfg.Logger.Warn("failed to send status event", "err", err)
+	if s.cfg.Settings != nil {
+		status.Online = s.cfg.Settings.Get().OnlineAI
+	}
+	if s.cfg.Voice != nil {
+		snapshot := s.cfg.Voice.Snapshot()
+		status.Microphone = snapshot.Microphone
+		status.VoiceState = snapshot.State
+		status.WakeWord = snapshot.WakeWord
+		status.TTS = snapshot.TTS
+	}
+	return status
+}
+
+func (s *Server) addClient(out *wsWriter) {
+	s.clientsMu.Lock()
+	s.clients[out] = struct{}{}
+	s.clientsMu.Unlock()
+}
+
+func (s *Server) removeClient(out *wsWriter) {
+	s.clientsMu.Lock()
+	delete(s.clients, out)
+	s.clientsMu.Unlock()
+}
+
+// broadcast pushes one event to every connected client. A failed write drops
+// that client; the read loop notices and closes it.
+func (s *Server) broadcast(name string, data any) {
+	s.clientsMu.Lock()
+	clients := make([]*wsWriter, 0, len(s.clients))
+	for client := range s.clients {
+		clients = append(clients, client)
+	}
+	s.clientsMu.Unlock()
+	if len(clients) == 0 {
+		return
+	}
+	event := schema.ServerEvent{Event: name, Data: data}
+	for _, client := range clients {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		err := client.writeJSON(ctx, event)
+		cancel()
+		if err != nil {
+			s.removeClient(client)
+		}
+	}
+}
+
+func (s *Server) handleVoiceEvent(event voice.Event) {
+	switch data := event.Data.(type) {
+	case schema.WakeEventData:
+		s.broadcast("wake", data)
+	case schema.TranscriptEventData:
+		s.broadcast("transcript", data)
+	case schema.VoiceStateData:
+		s.broadcast("voice-state", data)
+		s.broadcast("status", s.statusData())
 	}
 }
 
@@ -171,6 +267,13 @@ func (s *Server) handleMessage(ctx context.Context, out *wsWriter, data []byte) 
 	var req schema.RequestEnvelope
 	if err := json.Unmarshal(data, &req); err != nil {
 		s.writeError(ctx, out, probeID(data), CodeParse, "could not parse request")
+		return
+	}
+
+	if s.handleVoiceAndSettings(ctx, out, req) {
+		return
+	}
+	if s.handleStorage(ctx, out, req) {
 		return
 	}
 

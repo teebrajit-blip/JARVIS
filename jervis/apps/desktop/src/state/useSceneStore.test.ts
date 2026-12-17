@@ -48,4 +48,57 @@ describe("useSceneStore", () => {
     expect(objects[0].appearance.opacity).toBe(1);
     expect(objects[1].appearance.opacity).toBe(0.5);
   });
+
+  it("applies properties-panel edits through the command pipeline", () => {
+    useSceneStore.getState().run("create a cube");
+    const cube = useSceneStore.getState().document.objects[0];
+
+    const params = useSceneStore.getState().dispatch([
+      { type: "SET_PARAMS", target: cube.id, params: { sideLength: { value: 20, unit: "mm" } } },
+    ]);
+    expect(params.ok).toBe(true);
+    expect(useSceneStore.getState().document.objects[0].params.sideLength).toEqual({
+      value: 20,
+      unit: "mm",
+    });
+
+    const transform = useSceneStore.getState().dispatch([
+      { type: "TRANSFORM", target: cube.id, transform: { rotation: [0, 30, 0] } },
+    ]);
+    expect(transform.ok).toBe(true);
+    expect(useSceneStore.getState().document.objects[0].transform.rotation).toEqual([0, 30, 0]);
+
+    const appearance = useSceneStore.getState().dispatch([
+      { type: "SET_APPEARANCE", target: cube.id, appearance: { wireframe: true, showVertices: false } },
+    ]);
+    expect(appearance.ok).toBe(true);
+    expect(useSceneStore.getState().document.objects[0].appearance).toMatchObject({
+      wireframe: true,
+      showVertices: false,
+    });
+
+    useSceneStore.getState().undo();
+    expect(useSceneStore.getState().document.objects[0].appearance.wireframe).toBe(false);
+  });
+
+  it("merges a pointer drag into one history entry", () => {
+    useSceneStore.getState().run("create a cube");
+    const cube = useSceneStore.getState().document.objects[0];
+    const depth = useSceneStore.getState().undoDepth;
+
+    for (const degrees of [5, 10, 15]) {
+      const outcome = useSceneStore.getState().dispatch(
+        [{ type: "TRANSFORM", target: cube.id, rotate: [0, degrees, 0] }],
+        { source: "mouse", sessionId: "drag-test", label: "Rotate Cube" },
+      );
+      expect(outcome.ok).toBe(true);
+    }
+
+    const state = useSceneStore.getState();
+    expect(state.document.objects[0].transform.rotation).toEqual([0, 30, 0]);
+    expect(state.undoDepth).toBe(depth + 1);
+
+    state.undo();
+    expect(useSceneStore.getState().document.objects[0].transform.rotation).toEqual([0, 0, 0]);
+  });
 });
