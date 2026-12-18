@@ -39,6 +39,20 @@ export const DeleteObjectActionSchema = z.strictObject({
   "target": TargetRefSchema
 });
 export type DeleteObjectAction = z.infer<typeof DeleteObjectActionSchema>;
+/** Switch between the 3D perspective viewport and the 2D orthographic camera locked to the XY plane. Undoable. */
+export const SetViewModeActionSchema = z.strictObject({
+  "type": z.enum(["SET_VIEW_MODE"]).describe("Action type."),
+  "mode": z.enum(["2d", "3d"]).describe("Target view mode.")
+});
+export type SetViewModeAction = z.infer<typeof SetViewModeActionSchema>;
+/** Configure the cross-section plane. Omitted fields keep their current values; the plane is axis aligned and measured in millimetres. Undoable. */
+export const SetSectionPlaneActionSchema = z.strictObject({
+  "type": z.enum(["SET_SECTION_PLANE"]).describe("Action type."),
+  "enabled": z.boolean().describe("Show or hide the section overlay.").optional(),
+  "axis": z.enum(["x", "y", "z"]).describe("Axis normal to the section plane.").optional(),
+  "offset": z.number().describe("Plane position along the axis in millimetres.").optional()
+});
+export type SetSectionPlaneAction = z.infer<typeof SetSectionPlaneActionSchema>;
 /** Convert a parametric object to a free baked mesh. Undoing the bake restores the parametric form. */
 export const BakeMeshActionSchema = z.strictObject({
   "type": z.enum(["BAKE_MESH"]).describe("Action type."),
@@ -71,6 +85,12 @@ export const ShowEquationsActionSchema = z.strictObject({
   "latex": z.array(z.string().min(1).max(1000)).max(8).describe("Optional LaTeX equations rendered with KaTeX.").optional()
 });
 export type ShowEquationsAction = z.infer<typeof ShowEquationsActionSchema>;
+/** Measure one object from its topology: vertex, edge and face counts, areas, volumes and lengths. Never changes the scene. */
+export const MeasureActionSchema = z.strictObject({
+  "type": z.enum(["MEASURE"]).describe("Action type."),
+  "target": TargetRefSchema
+});
+export type MeasureAction = z.infer<typeof MeasureActionSchema>;
 /** ClarifyAction */
 export const ClarifyActionSchema = z.strictObject({
   "type": z.enum(["CLARIFY"]).describe("Ask the user a question instead of guessing."),
@@ -135,6 +155,12 @@ export const ResolutionSchema = z.strictObject({
   "vSegments": z.number().int().min(1).max(256)
 });
 export type Resolution = z.infer<typeof ResolutionSchema>;
+/** A partial tessellation update. Omitted counts keep their current value or the registry default. */
+export const ResolutionPatchSchema = z.strictObject({
+  "uSegments": z.number().int().min(2).max(512).optional(),
+  "vSegments": z.number().int().min(1).max(256).optional()
+});
+export type ResolutionPatch = z.infer<typeof ResolutionPatchSchema>;
 /** A free mesh produced by baking. Vertex edits convert parametric objects to this form; undoing the bake restores the parameters. */
 export const BakedMeshSchema = z.strictObject({
   "positions": z.array(z.number()).describe("x, y, z per vertex, in millimetres."),
@@ -257,6 +283,21 @@ export const SettingsSetParamsSchema = z.strictObject({
   "value": z.unknown().describe("Legacy single-setting value used with key.").optional()
 });
 export type SettingsSetParams = z.infer<typeof SettingsSetParamsSchema>;
+/** Duplicate an object, including its parameters, resolution, baked mesh, appearance and transform. Undoable. */
+export const DuplicateObjectActionSchema = z.strictObject({
+  "type": z.enum(["DUPLICATE_OBJECT"]).describe("Action type."),
+  "target": TargetRefSchema,
+  "name": z.string().describe("Optional name for the copy; otherwise derived from the source name.").optional(),
+  "offset": Vec3Schema.describe("Optional translation in millimetres applied to the copy.").optional()
+});
+export type DuplicateObjectAction = z.infer<typeof DuplicateObjectActionSchema>;
+/** Change the tessellation counts of a parametric object. Baked meshes reject resolution edits. */
+export const SetResolutionActionSchema = z.strictObject({
+  "type": z.enum(["SET_RESOLUTION"]).describe("Action type."),
+  "target": TargetRefSchema,
+  "resolution": ResolutionPatchSchema
+});
+export type SetResolutionAction = z.infer<typeof SetResolutionActionSchema>;
 /** SetAppearanceAction */
 export const SetAppearanceActionSchema = z.strictObject({
   "type": z.enum(["SET_APPEARANCE"]).describe("Action type."),
@@ -335,7 +376,7 @@ export const SceneObjectSchema = z.strictObject({
 });
 export type SceneObject = z.infer<typeof SceneObjectSchema>;
 /** One command action. The type field discriminates the shape. */
-export const ActionSchema = z.discriminatedUnion("type", [CreateObjectActionSchema, DeleteObjectActionSchema, SetParamsActionSchema, SetAppearanceActionSchema, TransformActionSchema, BakeMeshActionSchema, MoveVerticesActionSchema, UndoActionSchema, RedoActionSchema, ExplainObjectActionSchema, ShowEquationsActionSchema, ClarifyActionSchema]);
+export const ActionSchema = z.discriminatedUnion("type", [CreateObjectActionSchema, DuplicateObjectActionSchema, DeleteObjectActionSchema, SetParamsActionSchema, SetResolutionActionSchema, SetAppearanceActionSchema, SetViewModeActionSchema, SetSectionPlaneActionSchema, TransformActionSchema, BakeMeshActionSchema, MoveVerticesActionSchema, UndoActionSchema, RedoActionSchema, ExplainObjectActionSchema, ShowEquationsActionSchema, MeasureActionSchema, ClarifyActionSchema]);
 export type Action = z.infer<typeof ActionSchema>;
 
 /** Parameters for ai.interpret. Only command text and a bounded scene summary leave the machine, and only while online AI is enabled. */
@@ -398,6 +439,7 @@ export const SceneDocumentSchema = z.strictObject({
   "unit": z.literal("mm").describe("All geometry is stored in millimetres; display units are a setting."),
   "objects": z.array(SceneObjectSchema).describe("Objects in creation order. The last entry is $last."),
   "section": SectionStateSchema.optional(),
+  "viewMode": z.enum(["2d", "3d"]).describe("Viewport mode. 2D mode locks an orthographic camera to the XY plane and enables 2D-only tools.").optional(),
   "createdAt": z.string().describe("Creation time, RFC 3339."),
   "updatedAt": z.string().describe("Last committed change, RFC 3339.")
 });

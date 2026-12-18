@@ -76,6 +76,8 @@ func TestBuildSystemPromptCarriesRegistrySchemaRulesAndScene(t *testing.T) {
 	for _, want := range []string{
 		"OBJECT REGISTRY",
 		"cube (Cube; 3D",
+		"pentagon (Pentagon; 2D",
+		"icosahedron (Icosahedron; 3D",
 		"sideLength",
 		"min=1 max=10000 default=50",
 		"built-in equations",
@@ -83,6 +85,11 @@ func TestBuildSystemPromptCarriesRegistrySchemaRulesAndScene(t *testing.T) {
 		"CREATE_OBJECT",
 		"EXPLAIN_OBJECT",
 		"SHOW_EQUATIONS",
+		"MEASURE",
+		"DUPLICATE_OBJECT",
+		"SET_RESOLUTION",
+		"SET_VIEW_MODE",
+		"SET_SECTION_PLANE",
 		"CLARIFY",
 		"Never output code",
 		"SCENE SUMMARY",
@@ -102,15 +109,31 @@ func TestEmbeddedRegistryMatchesSourceAndWorksOffline(t *testing.T) {
 	if err != nil {
 		t.Fatalf("loadRegistry: %v", err)
 	}
-	if len(registry) != 7 {
-		t.Fatalf("registry types = %d, want 7", len(registry))
+	if len(registry) != 25 {
+		t.Fatalf("registry types = %d, want 25", len(registry))
 	}
+	dimensions := map[int]int{}
 	for key, spec := range registry {
+		dimensions[spec.Dimension]++
 		if spec.Type != key || spec.Explanation == "" || len(spec.Equations) == 0 {
 			t.Errorf("registry entry %q is incomplete: %+v", key, spec)
 		}
 		if len(spec.Params) == 0 {
 			t.Errorf("registry entry %q has no params", key)
+		}
+	}
+	if dimensions[2] != 11 || dimensions[3] != 14 {
+		t.Errorf("registry dimensions = %v, want 11 two-dimensional and 14 three-dimensional", dimensions)
+	}
+	for _, key := range []string{
+		"triangle", "square", "rectangle", "pentagon", "hexagon", "octagon",
+		"circle", "ellipse", "star", "parabola", "hyperbola",
+		"cube", "sphere", "cylinder", "cone", "torus", "mobius",
+		"tetrahedron", "octahedron", "icosahedron", "dodecahedron",
+		"prism", "pyramid", "klein", "helicoid",
+	} {
+		if _, ok := registry[key]; !ok {
+			t.Errorf("registry is missing %q", key)
 		}
 	}
 	source, err := os.ReadFile("../../../packages/geometry/src/registry.json")

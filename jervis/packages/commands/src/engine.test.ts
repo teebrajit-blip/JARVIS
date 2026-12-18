@@ -1,4 +1,4 @@
-import type { CommandEnvelope } from "@jervis/schemas";
+import { CommandEnvelope, SceneDocumentSchema } from "@jervis/schemas";
 import { SceneStore } from "@jervis/scene";
 import { describe, expect, it } from "vitest";
 
@@ -475,6 +475,204 @@ describe("Action Engine: math explanations", () => {
     expect(ambiguous.ok).toBe(false);
     expect(ambiguous.message).toContain("exactly one");
     expect(store.document.objects).toHaveLength(2);
+  });
+});
+
+describe("Action Engine: v1.0 library and phase 9 tools", () => {
+  it("creates every registered 2D and 3D shape with millimetre defaults", () => {
+    const phrases = [
+      "triangle",
+      "square",
+      "rectangle",
+      "pentagon",
+      "hexagon",
+      "octagon",
+      "circle",
+      "ellipse",
+      "star",
+      "parabola",
+      "hyperbola",
+      "cube",
+      "sphere",
+      "cylinder",
+      "cone",
+      "torus",
+      "mobius band",
+      "tetrahedron",
+      "octahedron",
+      "icosahedron",
+      "dodecahedron",
+      "prism",
+      "pyramid",
+      "klein bottle",
+      "helicoid",
+    ];
+    const store = new SceneStore();
+    for (const phrase of phrases) {
+      const outcome = run(store, `create a ${phrase}`);
+      expect(outcome.ok, `${phrase}: ${outcome.message}`).toBe(true);
+    }
+    expect(store.document.objects).toHaveLength(25);
+    expect(new Set(store.document.objects.map((object) => object.type)).size).toBe(25);
+    expect(
+      store.document.objects.every((object) =>
+        Object.values(object.params).every((value) => value.unit === "mm"),
+      ),
+    ).toBe(true);
+    expect(SceneDocumentSchema.safeParse(store.document).success).toBe(true);
+  });
+
+  it("keeps 2D shapes planar at z = 0 and converts their units", () => {
+    const store = new SceneStore();
+    const created = run(store, "create a rectangle width 4 cm height 2 cm");
+    expect(created.ok).toBe(true);
+    const rectangle = store.document.objects[0];
+    expect(rectangle.type).toBe("rectangle");
+    expect(rectangle.params).toEqual({
+      width: { value: 40, unit: "mm" },
+      height: { value: 20, unit: "mm" },
+    });
+    expect(rectangle.transform.position).toEqual([0, 0, 0]);
+
+    const measured = run(store, "measure the rectangle");
+    expect(measured.ok).toBe(true);
+    expect(measured.entry).toBeNull();
+    expect(measured.explanation).toMatchObject({ kind: "measure", target: "Rectangle" });
+    expect(measured.explanation?.text).toContain("8.0 cm²");
+    expect(measured.explanation?.text).toContain("open surface");
+  });
+
+  it("duplicates objects with independent parameters, appearance, resolution and baked meshes", () => {
+    const store = new SceneStore();
+    run(store, "create a cube");
+    run(store, "make it transparent");
+    run(store, "set resolution to 4");
+
+    const duplicated = run(store, "duplicate the cube 2 cm right");
+    expect(duplicated.ok).toBe(true);
+    expect(store.document.objects.map((object) => object.name)).toEqual(["Cube", "Cube copy"]);
+    const [source, copy] = store.document.objects;
+    expect(copy.transform.position).toEqual([20, 0, 0]);
+    expect(copy.appearance.opacity).toBe(0.5);
+    expect(copy.resolution).toEqual({ uSegments: 4, vSegments: 1 });
+    expect(copy.params).not.toBe(source.params);
+
+    run(store, "duplicate the cube");
+    expect(store.document.objects.map((object) => object.name)).toEqual([
+      "Cube",
+      "Cube copy",
+      "Cube copy 2",
+    ]);
+
+    store.undo();
+    expect(store.document.objects).toHaveLength(2);
+
+    // A baked mesh is cloned deeply, not shared.
+    const bake = applyCommand(
+      store,
+      envelope([{ type: "BAKE_MESH", target: "cube" }]),
+    );
+    expect(bake.ok).toBe(true);
+    const bakedCopy = run(store, "duplicate the cube");
+    expect(bakedCopy.ok).toBe(true);
+    const baked = store.document.objects.find((object) => object.name === "Cube");
+    const clone = store.document.objects.find((object) => object.name === "Cube copy 2");
+    expect(baked?.mesh).toBeDefined();
+    expect(clone?.mesh).toBeDefined();
+    expect(clone?.mesh?.positions).toEqual(baked?.mesh?.positions);
+    expect(clone?.mesh?.positions).not.toBe(baked?.mesh?.positions);
+  });
+
+  it("sets per-object resolution presets and rejects edits on free meshes", () => {
+    const store = new SceneStore();
+    run(store, "create a sphere");
+    const defaulted = run(store, "set resolution to 64");
+    expect(defaulted.ok).toBe(true);
+    expect(store.document.objects[0].resolution).toEqual({ uSegments: 64, vSegments: 24 });
+
+    const patched = applyCommand(
+      store,
+      envelope([{ type: "SET_RESOLUTION", target: "sphere", resolution: { vSegments: 12 } }]),
+    );
+    expect(patched.ok).toBe(true);
+    expect(store.document.objects[0].resolution).toEqual({ uSegments: 64, vSegments: 12 });
+
+    store.undo();
+    expect(store.document.objects[0].resolution).toEqual({ uSegments: 64, vSegments: 24 });
+
+    const baked = applyCommand(store, envelope([{ type: "BAKE_MESH", target: "sphere" }]));
+    expect(baked.ok).toBe(true);
+    expect(store.document.objects[0].resolution).toBeUndefined();
+    const rejected = applyCommand(
+      store,
+      envelope([{ type: "SET_RESOLUTION", target: "sphere", resolution: { uSegments: 32 } }]),
+    );
+    expect(rejected.ok).toBe(false);
+    expect(rejected.message).toContain("free mesh");
+  });
+
+  it("stores view mode and cross-section state as undoable document state", () => {
+    const store = new SceneStore();
+    const switched = run(store, "switch to 2D");
+    expect(switched.ok).toBe(true);
+    expect(store.document.viewMode).toBe("2d");
+
+    const section = run(store, "show cross-section along x at 10 mm");
+    expect(section.ok).toBe(true);
+    expect(store.document.section).toEqual({ enabled: true, axis: "x", offset: 10 });
+    expect(SceneDocumentSchema.safeParse(store.document).success).toBe(true);
+
+    const moved = run(store, "show cross-section along z at 2 cm");
+    expect(moved.ok).toBe(true);
+    expect(store.document.section).toEqual({ enabled: true, axis: "z", offset: 20 });
+
+    const hidden = run(store, "hide the cross-section");
+    expect(hidden.ok).toBe(true);
+    expect(store.document.section?.enabled).toBe(false);
+
+    const back = run(store, "switch to 3D");
+    expect(back.ok).toBe(true);
+    expect(store.document.viewMode).toBe("3d");
+
+    store.undo();
+    store.undo();
+    store.undo();
+    store.undo();
+    store.undo();
+    expect(store.document.viewMode).toBeUndefined();
+    expect(store.document.section).toBeUndefined();
+
+    const rejected = applyCommand(
+      store,
+      envelope([{ type: "SET_SECTION_PLANE", offset: Number.NaN }]),
+    );
+    expect(rejected.ok).toBe(false);
+  });
+
+  it("measures objects read-only from topology and never pollutes history", () => {
+    const store = new SceneStore();
+    run(store, "create a cube");
+    const depth = store.undoDepth;
+    const before = JSON.stringify(store.document);
+
+    const measured = run(store, "measure the cube");
+    expect(measured.ok).toBe(true);
+    expect(measured.entry).toBeNull();
+    expect(measured.explanation).toMatchObject({ kind: "measure", target: "Cube" });
+    expect(measured.explanation?.text).toContain("8 vertices");
+    // Mesh topology counts the 12 cube edges plus the 6 face diagonals that
+    // split each square into two triangles.
+    expect(measured.explanation?.text).toContain("18 edges");
+    expect(measured.explanation?.text).toContain("12 triangles");
+    expect(measured.explanation?.text).toContain("125.0 cm³");
+    expect(store.undoDepth).toBe(depth);
+    expect(JSON.stringify(store.document)).toBe(before);
+
+    const ambiguous = run(store, "create a cube");
+    expect(ambiguous.ok).toBe(true);
+    const wrong = run(store, "measure everything");
+    expect(wrong.ok).toBe(false);
+    expect(wrong.message).toContain("exactly one");
   });
 });
 

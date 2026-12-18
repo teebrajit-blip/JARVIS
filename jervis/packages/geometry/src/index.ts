@@ -7,6 +7,8 @@
 // in a Web Worker and in plain Node tests.
 export * from "./exporters";
 export * from "./generators";
+export * from "./measurement";
 export * from "./mesh";
 export * from "./objects";
 export * from "./registry";
+export * from "./section";

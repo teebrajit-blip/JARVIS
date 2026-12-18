@@ -10,7 +10,15 @@ export function MathExplanation() {
   const heading =
     explanation.kind === "equations"
       ? `${explanation.target} equations`
-      : explanation.target;
+      : explanation.kind === "measure"
+        ? `${explanation.target} measurements`
+        : explanation.target;
+  const category =
+    explanation.kind === "equations"
+      ? "Equations"
+      : explanation.kind === "measure"
+        ? "Measurements"
+        : "Explanation";
 
   return (
     <section
@@ -21,7 +29,7 @@ export function MathExplanation() {
       <div className="flex items-start justify-between gap-3">
         <div>
           <p className="text-[10px] uppercase tracking-[0.18em] text-accent">
-            {explanation.kind === "equations" ? "Equations" : "Explanation"}
+            {category}
           </p>
           <h2 className="mt-0.5 text-sm font-semibold tracking-tight text-ink">
             {heading}

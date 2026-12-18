@@ -55,6 +55,26 @@ type DeleteObjectAction struct {
 	Target TargetRef `json:"target"`
 }
 
+// SetViewModeAction Switch between the 3D perspective viewport and the 2D orthographic camera locked to the XY plane. Undoable.
+type SetViewModeAction struct {
+	// Action type.
+	Type string `json:"type"`
+	// Target view mode.
+	Mode string `json:"mode"`
+}
+
+// SetSectionPlaneAction Configure the cross-section plane. Omitted fields keep their current values; the plane is axis aligned and measured in millimetres. Undoable.
+type SetSectionPlaneAction struct {
+	// Action type.
+	Type string `json:"type"`
+	// Show or hide the section overlay.
+	Enabled bool `json:"enabled,omitempty"`
+	// Axis normal to the section plane.
+	Axis string `json:"axis,omitempty"`
+	// Plane position along the axis in millimetres.
+	Offset float64 `json:"offset,omitempty"`
+}
+
 // BakeMeshAction Convert a parametric object to a free baked mesh. Undoing the bake restores the parametric form.
 type BakeMeshAction struct {
 	// Action type.
@@ -92,6 +112,13 @@ type ShowEquationsAction struct {
 	Text string `json:"text,omitempty"`
 	// Optional LaTeX equations rendered with KaTeX.
 	Latex []string `json:"latex,omitempty"`
+}
+
+// MeasureAction Measure one object from its topology: vertex, edge and face counts, areas, volumes and lengths. Never changes the scene.
+type MeasureAction struct {
+	// Action type.
+	Type   string    `json:"type"`
+	Target TargetRef `json:"target"`
 }
 
 type ClarifyAction struct {
@@ -171,6 +198,12 @@ type Vec3 struct {
 type Resolution struct {
 	USegments int `json:"uSegments"`
 	VSegments int `json:"vSegments"`
+}
+
+// ResolutionPatch A partial tessellation update. Omitted counts keep their current value or the registry default.
+type ResolutionPatch struct {
+	USegments int `json:"uSegments,omitempty"`
+	VSegments int `json:"vSegments,omitempty"`
 }
 
 // BakedMesh A free mesh produced by baking. Vertex edits convert parametric objects to this form; undoing the bake restores the parameters.
@@ -348,6 +381,25 @@ type SettingsSetParams struct {
 	Value any `json:"value,omitempty"`
 }
 
+// DuplicateObjectAction Duplicate an object, including its parameters, resolution, baked mesh, appearance and transform. Undoable.
+type DuplicateObjectAction struct {
+	// Action type.
+	Type   string    `json:"type"`
+	Target TargetRef `json:"target"`
+	// Optional name for the copy; otherwise derived from the source name.
+	Name string `json:"name,omitempty"`
+	// Optional translation in millimetres applied to the copy.
+	Offset Vec3 `json:"offset,omitempty"`
+}
+
+// SetResolutionAction Change the tessellation counts of a parametric object. Baked meshes reject resolution edits.
+type SetResolutionAction struct {
+	// Action type.
+	Type       string          `json:"type"`
+	Target     TargetRef       `json:"target"`
+	Resolution ResolutionPatch `json:"resolution"`
+}
+
 type SetAppearanceAction struct {
 	// Action type.
 	Type       string          `json:"type"`
@@ -520,6 +572,8 @@ type SceneDocument struct {
 	// Objects in creation order. The last entry is $last.
 	Objects []SceneObject `json:"objects"`
 	Section *SectionState `json:"section,omitempty"`
+	// Viewport mode. 2D mode locks an orthographic camera to the XY plane and enables 2D-only tools.
+	ViewMode string `json:"viewMode,omitempty"`
 	// Creation time, RFC 3339.
 	CreatedAt string `json:"createdAt"`
 	// Last committed change, RFC 3339.

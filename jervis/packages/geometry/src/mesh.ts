@@ -199,23 +199,40 @@ export function eulerCharacteristic(mesh: IndexedMesh): number {
   return vertexCount(mesh) - edgeCount(mesh) + triangleCount(mesh);
 }
 
-/** Number of edges used by exactly one triangle (the rims of an open surface). */
-export function boundaryEdgeCount(mesh: IndexedMesh): number {
+/** Edges used by exactly one triangle (the rims of an open surface). */
+export function boundaryEdges(mesh: IndexedMesh): Uint32Array {
   const counts = new Map<number, number>();
+  const endpoints = new Map<number, [number, number]>();
   const indices = mesh.indices;
   for (let i = 0; i < indices.length; i += 3) {
     count(indices[i], indices[i + 1]);
     count(indices[i + 1], indices[i + 2]);
     count(indices[i + 2], indices[i]);
   }
-  let boundary = 0;
-  for (const value of counts.values()) if (value === 1) boundary += 1;
-  return boundary;
+  const pairs: Array<[number, number]> = [];
+  for (const [key, value] of counts) {
+    if (value !== 1) continue;
+    const pair = endpoints.get(key);
+    if (pair) pairs.push(pair);
+  }
+  pairs.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const out = new Uint32Array(pairs.length * 2);
+  pairs.forEach(([a, b], index) => {
+    out[index * 2] = a;
+    out[index * 2 + 1] = b;
+  });
+  return out;
 
   function count(a: number, b: number): void {
     const key = pairKey(a, b);
     counts.set(key, (counts.get(key) ?? 0) + 1);
+    if (!endpoints.has(key)) endpoints.set(key, [Math.min(a, b), Math.max(a, b)]);
   }
+}
+
+/** Number of edges used by exactly one triangle (the rims of an open surface). */
+export function boundaryEdgeCount(mesh: IndexedMesh): number {
+  return boundaryEdges(mesh).length / 2;
 }
 
 export function surfaceArea(mesh: IndexedMesh): number {
@@ -233,7 +250,7 @@ export function surfaceArea(mesh: IndexedMesh): number {
  * (the Möbius band and other sheets have no enclosed volume).
  */
 export function volume(mesh: IndexedMesh): number | null {
-  if (boundaryEdgeCount(mesh) > 0) return null;
+  if (mesh.indices.length === 0 || boundaryEdgeCount(mesh) > 0) return null;
   let total = 0;
   const p = mesh.positions;
   const indices = mesh.indices;

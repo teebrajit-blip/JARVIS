@@ -37,9 +37,13 @@
       "description": "One command action. The type field discriminates the shape.",
       "oneOf": [
         { "$ref": "#/$defs/CreateObjectAction" },
+        { "$ref": "#/$defs/DuplicateObjectAction" },
         { "$ref": "#/$defs/DeleteObjectAction" },
         { "$ref": "#/$defs/SetParamsAction" },
+        { "$ref": "#/$defs/SetResolutionAction" },
         { "$ref": "#/$defs/SetAppearanceAction" },
+        { "$ref": "#/$defs/SetViewModeAction" },
+        { "$ref": "#/$defs/SetSectionPlaneAction" },
         { "$ref": "#/$defs/TransformAction" },
         { "$ref": "#/$defs/BakeMeshAction" },
         { "$ref": "#/$defs/MoveVerticesAction" },
@@ -47,6 +51,7 @@
         { "$ref": "#/$defs/RedoAction" },
         { "$ref": "#/$defs/ExplainObjectAction" },
         { "$ref": "#/$defs/ShowEquationsAction" },
+        { "$ref": "#/$defs/MeasureAction" },
         { "$ref": "#/$defs/ClarifyAction" }
       ]
     },
@@ -73,6 +78,21 @@
         }
       }
     },
+    "DuplicateObjectAction": {
+      "description": "Duplicate an object, including its parameters, resolution, baked mesh, appearance and transform. Undoable.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "target"],
+      "properties": {
+        "type": { "type": "string", "enum": ["DUPLICATE_OBJECT"], "description": "Action type." },
+        "target": { "$ref": "#/$defs/TargetRef" },
+        "name": { "type": "string", "description": "Optional name for the copy; otherwise derived from the source name." },
+        "offset": {
+          "$ref": "https://jervis.local/schemas/scene/scene.schema.json#/$defs/Vec3",
+          "description": "Optional translation in millimetres applied to the copy."
+        }
+      }
+    },
     "DeleteObjectAction": {
       "type": "object",
       "additionalProperties": false,
@@ -92,6 +112,41 @@
         "params": {
           "$ref": "https://jervis.local/schemas/scene/scene.schema.json#/$defs/ParamMap"
         }
+      }
+    },
+    "SetResolutionAction": {
+      "description": "Change the tessellation counts of a parametric object. Baked meshes reject resolution edits.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "target", "resolution"],
+      "properties": {
+        "type": { "type": "string", "enum": ["SET_RESOLUTION"], "description": "Action type." },
+        "target": { "$ref": "#/$defs/TargetRef" },
+        "resolution": {
+          "$ref": "https://jervis.local/schemas/scene/scene.schema.json#/$defs/ResolutionPatch"
+        }
+      }
+    },
+    "SetViewModeAction": {
+      "description": "Switch between the 3D perspective viewport and the 2D orthographic camera locked to the XY plane. Undoable.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "mode"],
+      "properties": {
+        "type": { "type": "string", "enum": ["SET_VIEW_MODE"], "description": "Action type." },
+        "mode": { "type": "string", "enum": ["2d", "3d"], "description": "Target view mode." }
+      }
+    },
+    "SetSectionPlaneAction": {
+      "description": "Configure the cross-section plane. Omitted fields keep their current values; the plane is axis aligned and measured in millimetres. Undoable.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type"],
+      "properties": {
+        "type": { "type": "string", "enum": ["SET_SECTION_PLANE"], "description": "Action type." },
+        "enabled": { "type": "boolean", "description": "Show or hide the section overlay." },
+        "axis": { "type": "string", "enum": ["x", "y", "z"], "description": "Axis normal to the section plane." },
+        "offset": { "type": "number", "description": "Plane position along the axis in millimetres." }
       }
     },
     "SetAppearanceAction": {
@@ -220,6 +275,16 @@
           "description": "Optional LaTeX equations rendered with KaTeX.",
           "items": { "type": "string", "minLength": 1, "maxLength": 1000 }
         }
+      }
+    },
+    "MeasureAction": {
+      "description": "Measure one object from its topology: vertex, edge and face counts, areas, volumes and lengths. Never changes the scene.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "target"],
+      "properties": {
+        "type": { "type": "string", "enum": ["MEASURE"], "description": "Action type." },
+        "target": { "$ref": "#/$defs/TargetRef" }
       }
     },
     "ClarifyAction": {

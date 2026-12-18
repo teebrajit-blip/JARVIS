@@ -8,13 +8,31 @@ import type { ParamMap } from "@jervis/schemas";
 
 import registryData from "./registry.json";
 import {
+  circleMesh,
   coneMesh,
   cubeMesh,
   cylinderMesh,
+  dodecahedronMesh,
+  ellipseMesh,
+  helicoidMesh,
+  hexagonMesh,
+  hyperbolaMesh,
+  icosahedronMesh,
+  kleinMesh,
   mobiusMesh,
+  octagonMesh,
+  octahedronMesh,
+  parabolaMesh,
   pentagonMesh,
+  prismMesh,
+  pyramidMesh,
+  rectangleMesh,
   sphereMesh,
+  squareMesh,
+  starMesh,
+  tetrahedronMesh,
   torusMesh,
+  triangleMesh,
   type NumericParams,
 } from "./generators";
 import type { IndexedMesh } from "./mesh";
@@ -58,9 +76,8 @@ export interface ObjectTypeSpec {
   /** How the renderer shades the surface. */
   shading: "smooth" | "flat";
   /**
-   * Internal tessellation defaults. Counts are not stored parameters yet: the
-   * parametric editor that exposes them is phase 9, while phase 3 needs stable
-   * resolutions. Generators also accept the counts for tests.
+   * Internal tessellation defaults. Phase 9 exposes per-object resolution
+   * counts through SET_RESOLUTION; generators also accept the counts.
    */
   tessellation: { uSegments: number; vSegments: number };
   /** Offline explanation returned by EXPLAIN_OBJECT without AI. */
@@ -81,6 +98,24 @@ const GENERATORS: Readonly<Record<string, ObjectTypeSpec["generate"]>> = {
   torus: torusMesh,
   mobius: mobiusMesh,
   pentagon: pentagonMesh,
+  triangle: triangleMesh,
+  square: squareMesh,
+  rectangle: rectangleMesh,
+  hexagon: hexagonMesh,
+  octagon: octagonMesh,
+  circle: circleMesh,
+  ellipse: ellipseMesh,
+  star: starMesh,
+  parabola: parabolaMesh,
+  hyperbola: hyperbolaMesh,
+  tetrahedron: tetrahedronMesh,
+  octahedron: octahedronMesh,
+  icosahedron: icosahedronMesh,
+  dodecahedron: dodecahedronMesh,
+  prism: prismMesh,
+  pyramid: pyramidMesh,
+  klein: kleinMesh,
+  helicoid: helicoidMesh,
 };
 
 const SPECS: Record<string, ObjectTypeSpec> = {};

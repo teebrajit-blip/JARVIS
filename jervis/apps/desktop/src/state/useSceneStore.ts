@@ -55,7 +55,7 @@ interface SceneUiState {
   /** Newest first. */
   history: HistoryEntry[];
   commandLog: CommandLogEntry[];
-  /** Last EXPLAIN_OBJECT / SHOW_EQUATIONS result, rendered with KaTeX. */
+  /** Last EXPLAIN_OBJECT / SHOW_EQUATIONS / MEASURE result. */
   explanation: Explanation | null;
   lastMessage: string | null;
   lastError: string | null;
@@ -286,12 +286,20 @@ function labelForActions(actions: Action[]): string {
   switch (action.type) {
     case "CREATE_OBJECT":
       return `Create ${action.objectType}`;
+    case "DUPLICATE_OBJECT":
+      return "Duplicate object";
     case "DELETE_OBJECT":
       return "Delete object";
     case "SET_PARAMS":
       return "Change parameters";
+    case "SET_RESOLUTION":
+      return "Change resolution";
     case "SET_APPEARANCE":
       return "Change appearance";
+    case "SET_VIEW_MODE":
+      return `Switch to ${action.mode.toUpperCase()} view`;
+    case "SET_SECTION_PLANE":
+      return "Change cross-section";
     case "TRANSFORM":
       return "Transform object";
     case "BAKE_MESH":
@@ -306,6 +314,8 @@ function labelForActions(actions: Action[]): string {
       return "Explain object";
     case "SHOW_EQUATIONS":
       return "Show equations";
+    case "MEASURE":
+      return "Measure object";
     case "CLARIFY":
       return "Clarify";
   }

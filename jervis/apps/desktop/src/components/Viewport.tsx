@@ -1,11 +1,21 @@
 import {
+  angleDegrees,
+  formatArea,
+  formatLength,
+  formatVolume,
+  objectMeasurement,
+  objectMesh,
+} from "@jervis/geometry";
+import {
+  GRID_SNAP_MM,
   isClick,
   pointerDelta,
   rotationFromDrag,
+  snapToGrid,
   type PointerSample,
 } from "@jervis/interaction";
 import { createSceneView, type SceneView } from "@jervis/renderer";
-import { createId } from "@jervis/scene";
+import { createId, type SceneObject } from "@jervis/scene";
 import { useEffect, useRef, useState } from "react";
 
 import { inputLeases } from "../lib/leases";
@@ -22,6 +32,10 @@ interface DragState {
   sessionId: string;
   source: "mouse" | "touch";
   moved: boolean;
+  /** 2D mode: object position at grab start, in millimetres. */
+  basePosition?: [number, number, number];
+  /** 2D mode: grabbed point on the object's XY plane. */
+  startWorld?: [number, number, number];
 }
 
 const GESTURE_STATE_LABEL: Record<string, string> = {
@@ -41,6 +55,108 @@ const SIMULATION_TRACES: Array<{ name: string; label: string }> = [
   { name: "two_hand", label: "Two-hand scale trace" },
 ];
 
+function SectionControls() {
+  const section = useSceneStore((state) => state.document.section);
+  const dispatch = useSceneStore((state) => state.dispatch);
+  const active = section ?? { enabled: false, axis: "x" as const, offset: 0 };
+  const [draft, setDraft] = useState(String(active.offset));
+
+  useEffect(() => {
+    setDraft(String(active.offset));
+  }, [active.offset]);
+
+  const update = (patch: {
+    enabled?: boolean;
+    axis?: "x" | "y" | "z";
+    offset?: number;
+  }) => {
+    dispatch([{ type: "SET_SECTION_PLANE", ...patch }], {
+      source: "mouse",
+      label: "Change cross-section",
+    });
+  };
+
+  const commitOffset = () => {
+    const parsed = Number(draft);
+    if (!Number.isFinite(parsed)) {
+      setDraft(String(active.offset));
+      return;
+    }
+    if (parsed !== active.offset) update({ offset: parsed });
+  };
+
+  return (
+    <div className="flex items-center gap-1.5 rounded-lg border border-line-2 px-2 py-1 text-[11px]">
+      <button
+        type="button"
+        aria-pressed={active.enabled}
+        onClick={() => update({ enabled: !active.enabled })}
+        className={
+          active.enabled
+            ? "font-medium text-accent transition hover:text-ink"
+            : "font-medium text-muted transition hover:text-ink"
+        }
+      >
+        Section · {active.enabled ? "On" : "Off"}
+      </button>
+      <select
+        aria-label="Section axis"
+        value={active.axis}
+        onChange={(event) => update({ axis: event.target.value as "x" | "y" | "z" })}
+        className="rounded border border-line-2 bg-void px-1 py-0.5 text-[11px] text-muted outline-none"
+      >
+        <option value="x">X</option>
+        <option value="y">Y</option>
+        <option value="z">Z</option>
+      </select>
+      <input
+        aria-label="Section offset"
+        type="number"
+        value={draft}
+        onChange={(event) => setDraft(event.target.value)}
+        onBlur={commitOffset}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") {
+            event.preventDefault();
+            event.currentTarget.blur();
+          } else if (event.key === "Escape") {
+            setDraft(String(active.offset));
+            event.currentTarget.blur();
+          }
+        }}
+        className="w-16 rounded border border-line-2 bg-void px-1.5 py-0.5 font-mono text-[11px] text-muted outline-none focus:border-accent/60"
+      />
+      <span className="text-dim">mm</span>
+    </div>
+  );
+}
+
+interface Annotation {
+  measurement: ReturnType<typeof objectMeasurement>;
+  cornerAngle: number | null;
+}
+
+function annotationFor(object: SceneObject | undefined): Annotation | null {
+  if (!object) return null;
+  try {
+    const measurement = objectMeasurement(object);
+    const mesh = objectMesh(object);
+    const face = mesh.polyFaces[0];
+    let cornerAngle: number | null = null;
+    if (face && face.length >= 3) {
+      const point = (index: number): [number, number, number] => [
+        mesh.positions[index * 3],
+        mesh.positions[index * 3 + 1],
+        mesh.positions[index * 3 + 2],
+      ];
+      cornerAngle = angleDegrees(point(face[face.length - 1]), point(face[0]), point(face[1]));
+    }
+    return { measurement, cornerAngle };
+  } catch {
+    return null;
+  }
+}
+
 export function Viewport() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const wrapperRef = useRef<HTMLDivElement>(null);
@@ -53,6 +169,7 @@ export function Viewport() {
 
   const document = useSceneStore((state) => state.document);
   const selection = useSceneStore((state) => state.selection);
+  const previousMode = useRef(document.viewMode ?? "3d");
   const select = useSceneStore((state) => state.select);
   const clearSelection = useSceneStore((state) => state.clearSelection);
   const dispatch = useSceneStore((state) => state.dispatch);
@@ -125,6 +242,15 @@ export function Viewport() {
         view.setControlsEnabled(false);
         canvas.style.cursor = "grabbing";
         canvas.setPointerCapture(event.pointerId);
+        const object = documentRef.current.objects.find((item) => item.id === id);
+        let basePosition: [number, number, number] | undefined;
+        let startWorld: [number, number, number] | undefined;
+        if (documentRef.current.viewMode === "2d" && object) {
+          basePosition = [...object.transform.position] as [number, number, number];
+          startWorld =
+            view.dragPointOnCameraPlane(event.clientX, event.clientY, basePosition) ??
+            undefined;
+        }
         dragRef.current = {
           pointerId: event.pointerId,
           objectId: id,
@@ -133,6 +259,8 @@ export function Viewport() {
           sessionId: createId("drag"),
           source,
           moved: false,
+          basePosition,
+          startWorld,
         };
         // Keep OrbitControls from starting an orbit on the same press. Capture
         // listeners on the wrapper run before the canvas target listener.
@@ -172,6 +300,30 @@ export function Viewport() {
       if (Math.abs(delta.dx) < 0.05 && Math.abs(delta.dy) < 0.05) return;
 
       const object = documentRef.current.objects.find((item) => item.id === drag.objectId);
+      if (documentRef.current.viewMode === "2d") {
+        const base = drag.basePosition;
+        if (!object || !base) return;
+        const startPoint =
+          drag.startWorld ??
+          view.dragPointOnCameraPlane(drag.start.x, drag.start.y, base);
+        const endPoint = view.dragPointOnCameraPlane(event.clientX, event.clientY, base);
+        if (!startPoint || !endPoint) return;
+        const position: [number, number, number] = [
+          snapToGrid(base[0] + endPoint[0] - startPoint[0], GRID_SNAP_MM),
+          snapToGrid(base[1] + endPoint[1] - startPoint[1], GRID_SNAP_MM),
+          base[2],
+        ];
+        dispatch(
+          [{ type: "TRANSFORM", target: drag.objectId, transform: { position } }],
+          {
+            source: "mouse",
+            sessionId: drag.sessionId,
+            label: `Move ${object.name}`,
+          },
+        );
+        return;
+      }
+
       dispatch(
         [
           {
@@ -238,9 +390,26 @@ export function Viewport() {
     const view = viewRef.current;
     if (!view) return;
     view.setDocument(document, selection);
+    const mode = document.viewMode ?? "3d";
     if (previousCount.current === 0 && document.objects.length > 0) view.frameAll();
+    else if (previousMode.current !== mode) view.frameAll();
     previousCount.current = document.objects.length;
+    previousMode.current = mode;
   }, [document, selection]);
+
+  const viewMode = document.viewMode ?? "3d";
+  const section = document.section;
+  const selectedObject =
+    selection.length === 1
+      ? document.objects.find((object) => object.id === selection[0])
+      : undefined;
+  const annotation = viewMode === "2d" ? annotationFor(selectedObject) : null;
+  const setViewMode = (mode: "2d" | "3d") => {
+    dispatch([{ type: "SET_VIEW_MODE", mode }], {
+      source: "mouse",
+      label: `Switch to ${mode.toUpperCase()} view`,
+    });
+  };
 
   const count = document.objects.length;
   const selected = selection.length;
@@ -289,6 +458,33 @@ export function Viewport() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <div className="flex overflow-hidden rounded-lg border border-line-2 text-xs font-medium">
+            <button
+              type="button"
+              aria-pressed={viewMode === "2d"}
+              onClick={() => setViewMode("2d")}
+              className={
+                viewMode === "2d"
+                  ? "bg-accent/15 px-2.5 py-1.5 text-accent"
+                  : "px-2.5 py-1.5 text-muted transition hover:text-ink"
+              }
+            >
+              2D
+            </button>
+            <button
+              type="button"
+              aria-pressed={viewMode === "3d"}
+              onClick={() => setViewMode("3d")}
+              className={
+                viewMode === "3d"
+                  ? "bg-accent/15 px-2.5 py-1.5 text-accent"
+                  : "px-2.5 py-1.5 text-muted transition hover:text-ink"
+              }
+            >
+              3D
+            </button>
+          </div>
+          <SectionControls />
           <button
             type="button"
             aria-pressed={gestureEnabled}
@@ -352,10 +548,37 @@ export function Viewport() {
       <div ref={wrapperRef} className="relative h-[360px] w-full bg-void md:h-[440px]">
         <canvas
           ref={canvasRef}
-          aria-label="3D viewport"
+          aria-label={viewMode === "2d" ? "2D orthographic viewport" : "3D viewport"}
           tabIndex={0}
           className="block size-full touch-none outline-none focus-visible:ring-2 focus-visible:ring-accent/60"
         />
+
+        {viewMode === "2d" && (
+          <div className="pointer-events-none absolute left-3 top-3 z-10 flex max-w-[280px] flex-col items-start gap-1.5 text-[11px]">
+            <span className="rounded-full border border-accent/40 bg-accent/15 px-2.5 py-1 font-medium text-accent">
+              2D · XY plane · orthographic (orbit locked)
+            </span>
+            {annotation && selectedObject && (
+              <span className="rounded-xl border border-line-2 bg-void/85 px-3 py-2 font-mono text-[10px] leading-relaxed text-muted">
+                {selectedObject.name} ·{" "}
+                {annotation.measurement.bounds.size
+                  .slice(0, 2)
+                  .map((value) => formatLength(value))
+                  .join(" × ")}
+                {annotation.measurement.boundaryEdges > 0
+                  ? ` · perimeter ${formatLength(annotation.measurement.boundaryLength)}`
+                  : ""}
+                {" · "}
+                {annotation.measurement.volume === null
+                  ? `area ${formatArea(annotation.measurement.surfaceArea)}`
+                  : `volume ${formatVolume(annotation.measurement.volume)}`}
+                {annotation.cornerAngle !== null
+                  ? ` · angle ${annotation.cornerAngle.toFixed(1)}°`
+                  : ""}
+              </span>
+            )}
+          </div>
+        )}
 
         {gestureEnabled && (
           <div className="pointer-events-none absolute right-3 top-3 z-10 flex max-w-[250px] flex-col items-end gap-1.5 text-[11px]">
@@ -444,7 +667,7 @@ export function Viewport() {
               <p className="text-sm font-medium text-muted">Nothing drawn yet</p>
               <p className="mt-1 max-w-xs text-xs leading-relaxed text-dim">
                 Type <code className="font-mono text-accent">create a cube</code> or{" "}
-                <code className="font-mono text-accent">create a Möbius band</code> to see it
+                <code className="font-mono text-accent">create a pentagon</code> to see it
                 here. Drag empty space to orbit; drag a selected object to rotate it.
               </p>
             </div>
@@ -461,15 +684,31 @@ export function Viewport() {
         )}
 
         <div className="pointer-events-none absolute inset-x-3 bottom-3 flex flex-wrap items-center gap-1.5 text-[10px] text-dim">
-          <span className="rounded-full border border-line-2 bg-void/70 px-2 py-0.5">
-            drag · orbit
-          </span>
-          <span className="rounded-full border border-line-2 bg-void/70 px-2 py-0.5">
-            drag selected · rotate
-          </span>
-          <span className="rounded-full border border-line-2 bg-void/70 px-2 py-0.5">
-            scroll · zoom
-          </span>
+          {viewMode === "2d" ? (
+            <>
+              <span className="rounded-full border border-line-2 bg-void/70 px-2 py-0.5">
+                drag · pan
+              </span>
+              <span className="rounded-full border border-line-2 bg-void/70 px-2 py-0.5">
+                drag selected · move · 10 mm snap
+              </span>
+              <span className="rounded-full border border-line-2 bg-void/70 px-2 py-0.5">
+                scroll · zoom
+              </span>
+            </>
+          ) : (
+            <>
+              <span className="rounded-full border border-line-2 bg-void/70 px-2 py-0.5">
+                drag · orbit
+              </span>
+              <span className="rounded-full border border-line-2 bg-void/70 px-2 py-0.5">
+                drag selected · rotate
+              </span>
+              <span className="rounded-full border border-line-2 bg-void/70 px-2 py-0.5">
+                scroll · zoom
+              </span>
+            </>
+          )}
           <span className="rounded-full border border-line-2 bg-void/70 px-2 py-0.5">
             click · select
           </span>
@@ -479,6 +718,11 @@ export function Viewport() {
           <span className="rounded-full border border-line-2 bg-void/70 px-2 py-0.5">
             pinch vertex · edit
           </span>
+          {section?.enabled && (
+            <span className="rounded-full border border-warn/40 bg-warn/10 px-2 py-0.5 text-warn">
+              Section {section.axis.toUpperCase()} = {section.offset.toFixed(1)} mm
+            </span>
+          )}
         </div>
       </div>
     </section>

@@ -1,5 +1,6 @@
 import {
   bakeMesh,
+  describeMeasurement,
   moveBakedVertices,
   objectMesh,
   objectType,
@@ -21,9 +22,12 @@ import {
   type AppearancePatch,
   type CommandEnvelope,
   type ExplainObjectAction,
+  type MeasureAction,
   type ParamMap,
+  type Resolution,
   type SceneDocument,
   type SceneObject,
+  type SectionState,
   type ShowEquationsAction,
   type Transform,
   type TransformAction,
@@ -59,9 +63,9 @@ export interface ExplanationEquation {
   latex: string;
 }
 
-/** A read-only explanation or equation list produced by an action. */
+/** A read-only explanation, equation list or measurement produced by an action. */
 export interface Explanation {
-  kind: "explain" | "equations";
+  kind: "explain" | "equations" | "measure";
   /** Name of the object explained. */
   target: string;
   /** Plain-language introduction; also spoken and stored in the command log. */
@@ -173,7 +177,8 @@ export function applyCommand(store: SceneStore, input: CommandEnvelope): Command
           break;
         }
         case "EXPLAIN_OBJECT":
-        case "SHOW_EQUATIONS": {
+        case "SHOW_EQUATIONS":
+        case "MEASURE": {
           flush();
           const explained = explainAction(store.document, action, context.selection);
           lastExplanation = explained.explanation;
@@ -223,12 +228,20 @@ function labelForAction(action: Action): string {
   switch (action.type) {
     case "CREATE_OBJECT":
       return `Create ${objectType(action.objectType)?.label ?? action.objectType}`;
+    case "DUPLICATE_OBJECT":
+      return "Duplicate object";
     case "DELETE_OBJECT":
       return "Delete object";
     case "SET_PARAMS":
       return "Change parameters";
+    case "SET_RESOLUTION":
+      return "Change resolution";
     case "SET_APPEARANCE":
       return "Change appearance";
+    case "SET_VIEW_MODE":
+      return `Switch to ${action.mode.toUpperCase()} view`;
+    case "SET_SECTION_PLANE":
+      return "Change cross-section";
     case "TRANSFORM":
       return "Transform object";
     case "BAKE_MESH":
@@ -243,12 +256,14 @@ function labelForAction(action: Action): string {
       return "Explain object";
     case "SHOW_EQUATIONS":
       return "Show equations";
+    case "MEASURE":
+      return "Measure object";
     case "CLARIFY":
       return "Clarify";
   }
 }
 
-type ExplanationAction = ExplainObjectAction | ShowEquationsAction;
+type ExplanationAction = ExplainObjectAction | ShowEquationsAction | MeasureAction;
 
 /**
  * Explain or show equations for exactly one object. AI-supplied text and
@@ -266,6 +281,19 @@ function explainAction(
   }
   const object = document.objects[indexes[0]];
   const spec = objectType(object.type);
+
+  if (action.type === "MEASURE") {
+    const text = describeMeasurement(objectMesh(object));
+    return {
+      explanation: {
+        kind: "measure",
+        target: object.name,
+        text,
+        equations: [],
+      },
+      note: `${object.name}: ${text}`,
+    };
+  }
 
   const providedText = action.text?.trim();
   const providedLatex: ExplanationEquation[] = (action.latex ?? [])
@@ -328,6 +356,38 @@ function applyAction(draft: SceneDocument, action: Action, context: TxContext): 
       return;
     }
 
+    case "DUPLICATE_OBJECT": {
+      const indexes = resolveIndexes(draft, action.target, context.selection);
+      if (action.offset && !action.offset.every((value) => Number.isFinite(value))) {
+        throw new CommandError("Duplicate offset must be finite numbers.", "invalid-command");
+      }
+      for (const index of indexes) {
+        const source = draft.objects[index];
+        const copy: SceneObject = {
+          id: createId("obj"),
+          name: uniqueName(
+            draft,
+            action.name?.trim() || copyName(draft, source.name),
+          ),
+          type: source.type,
+          params: cloneParams(source.params),
+          appearance: { ...source.appearance },
+          transform: {
+            position: add(source.transform.position, action.offset ?? [0, 0, 0]),
+            rotation: [...source.transform.rotation],
+            scale: [...source.transform.scale],
+          },
+          createdAt: nowIso(),
+        };
+        if (source.resolution) copy.resolution = { ...source.resolution };
+        if (source.mesh) copy.mesh = cloneBaked(source.mesh);
+        draft.objects.push(copy);
+        context.createdIds.push(copy.id);
+        context.createdNames.push(copy.name);
+      }
+      return;
+    }
+
     case "DELETE_OBJECT": {
       const indexes = resolveIndexes(draft, action.target, context.selection);
       for (const index of [...indexes].sort((a, b) => b - a)) {
@@ -351,6 +411,58 @@ function applyAction(draft: SceneDocument, action: Action, context: TxContext): 
         }
         object.params = normaliseParams(spec, action.params, object.params);
       }
+      return;
+    }
+
+    case "SET_RESOLUTION": {
+      const patch = action.resolution;
+      if (patch.uSegments === undefined && patch.vSegments === undefined) {
+        throw new CommandError("A resolution change needs at least one segment count.", "invalid-command");
+      }
+      for (const index of resolveIndexes(draft, action.target, context.selection)) {
+        const object = draft.objects[index];
+        if (object.mesh) {
+          throw new CommandError(
+            `“${object.name}” is a free mesh; undo the bake to edit resolution.`,
+            "invalid-command",
+          );
+        }
+        const spec = objectType(object.type);
+        if (!spec) {
+          throw new CommandError(`“${object.name}” has an unknown type “${object.type}”.`, "unknown-type");
+        }
+        const next: Resolution = {
+          uSegments: patch.uSegments ?? object.resolution?.uSegments ?? spec.tessellation.uSegments,
+          vSegments: patch.vSegments ?? object.resolution?.vSegments ?? spec.tessellation.vSegments,
+        };
+        object.resolution = next;
+      }
+      return;
+    }
+
+    case "SET_VIEW_MODE": {
+      draft.viewMode = action.mode;
+      return;
+    }
+
+    case "SET_SECTION_PLANE": {
+      if (
+        action.enabled === undefined &&
+        action.axis === undefined &&
+        action.offset === undefined
+      ) {
+        throw new CommandError("A cross-section change needs an axis, offset or enabled state.", "invalid-command");
+      }
+      if (action.offset !== undefined && !Number.isFinite(action.offset)) {
+        throw new CommandError("Section offset must be a finite number.", "invalid-command");
+      }
+      const base: SectionState = draft.section ?? { enabled: true, axis: "x", offset: 0 };
+      const next: SectionState = {
+        enabled: action.enabled ?? base.enabled,
+        axis: action.axis ?? base.axis,
+        offset: action.offset ?? base.offset,
+      };
+      draft.section = next;
       return;
     }
 
@@ -421,6 +533,7 @@ function applyAction(draft: SceneDocument, action: Action, context: TxContext): 
     case "CLARIFY":
     case "EXPLAIN_OBJECT":
     case "SHOW_EQUATIONS":
+    case "MEASURE":
       // Handled by applyCommand, or impossible for read-only actions.
       return;
   }
@@ -580,6 +693,31 @@ function checkedTransform(transform: Transform): Transform {
     throw new CommandError("Scale values must be greater than zero.");
   }
   return clone;
+}
+
+function copyName(draft: SceneDocument, sourceName: string): string {
+  const base = `${sourceName} copy`;
+  const taken = new Set(draft.objects.map((object) => fold(object.name)));
+  if (!taken.has(fold(base))) return base;
+  let suffix = 2;
+  while (taken.has(fold(`${base} ${suffix}`))) suffix += 1;
+  return `${base} ${suffix}`;
+}
+
+function cloneParams(params: ParamMap): ParamMap {
+  return JSON.parse(JSON.stringify(params)) as ParamMap;
+}
+
+function cloneBaked(mesh: BakedMeshData): BakedMeshData {
+  const copy: BakedMeshData = {
+    positions: [...mesh.positions],
+    indices: [...mesh.indices],
+  };
+  if (mesh.polyFaces) copy.polyFaces = mesh.polyFaces.map((face) => [...face]);
+  if (mesh.quads) copy.quads = mesh.quads.map((quad) => [...quad]);
+  if (mesh.featureEdges) copy.featureEdges = [...mesh.featureEdges];
+  if (mesh.uvs) copy.uvs = [...mesh.uvs];
+  return copy;
 }
 
 function uniqueName(draft: SceneDocument, requested: string): string {

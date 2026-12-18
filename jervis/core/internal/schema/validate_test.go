@@ -16,6 +16,11 @@ func TestValidateCommandAcceptsMathActionsAndRejectsExtraFields(t *testing.T) {
 		`{"schemaVersion":1,"source":"ai","rawText":"explain it","actions":[{"type":"EXPLAIN_OBJECT","target":"Cube","text":"A cube has six faces.","latex":["V = s^3"]}]}`,
 		`{"schemaVersion":1,"source":"ai","rawText":"show formulas","actions":[{"type":"SHOW_EQUATIONS","target":"sphere","text":"Sphere formulas","latex":["V = \\frac{4}{3}\\pi r^3"]}]}`,
 		`{"schemaVersion":1,"source":"ai","actions":[{"type":"CLARIFY","question":"Which cube?"}]}`,
+		`{"schemaVersion":1,"source":"text","actions":[{"type":"DUPLICATE_OBJECT","target":"cube","offset":[20,0,0],"name":"Copy"}]}`,
+		`{"schemaVersion":1,"source":"text","actions":[{"type":"SET_RESOLUTION","target":"sphere","resolution":{"uSegments":64}}]}`,
+		`{"schemaVersion":1,"source":"text","actions":[{"type":"SET_VIEW_MODE","mode":"2d"}]}`,
+		`{"schemaVersion":1,"source":"text","actions":[{"type":"SET_SECTION_PLANE","enabled":true,"axis":"x","offset":10}]}`,
+		`{"schemaVersion":1,"source":"text","actions":[{"type":"MEASURE","target":"cube"}]}`,
 	}
 	for _, raw := range valid {
 		if err := ValidateCommand([]byte(raw)); err != nil {
@@ -31,6 +36,11 @@ func TestValidateCommandAcceptsMathActionsAndRejectsExtraFields(t *testing.T) {
 		`{"schemaVersion":1,"source":"ai","actions":[{"type":"CREATE_OBJECT","objectType":"cube","extra":true}]}`,
 		`{"schemaVersion":1,"source":"ai","actions":[{"type":"EXPLAIN_OBJECT","target":"cube","latex":["a","b","c","d","e","f","g","h","i"]}]}`,
 		`{"schemaVersion":1,"source":"ai","actions":"none"}`,
+		`{"schemaVersion":1,"source":"text","actions":[{"type":"DUPLICATE_OBJECT","target":"cube","offset":[10,0]}]}`,
+		`{"schemaVersion":1,"source":"text","actions":[{"type":"SET_RESOLUTION","target":"sphere","resolution":{"uSegments":0}}]}`,
+		`{"schemaVersion":1,"source":"text","actions":[{"type":"SET_VIEW_MODE","mode":"4d"}]}`,
+		`{"schemaVersion":1,"source":"text","actions":[{"type":"SET_SECTION_PLANE","axis":"w"}]}`,
+		`{"schemaVersion":1,"source":"text","actions":[{"type":"MEASURE"}]}`,
 	}
 	for _, raw := range invalid {
 		if err := ValidateCommand([]byte(raw)); err == nil {
@@ -75,6 +85,12 @@ func TestCommandSchemaJSONIncludesInterpreterVocabulary(t *testing.T) {
 		"ShowEquationsAction",
 		"ClarifyAction",
 		"CreateObjectAction",
+		"DuplicateObjectAction",
+		"SetResolutionAction",
+		"SetViewModeAction",
+		"SetSectionPlaneAction",
+		"MeasureAction",
+		"ResolutionPatch",
 		"ParamMap",
 		"AppearancePatch",
 		"Vec3",

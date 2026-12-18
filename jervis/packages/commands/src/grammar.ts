@@ -21,6 +21,17 @@ const MOVE = /^(?:move|translate|shift|nudge)\b\s*(.*)$/;
 const EQUATIONS =
   /^(?:(?:show|give|list)\s+(?:me\s+)?(?:the\s+)?(?:equations?|formulas?)|what(?:'s| are)\s+(?:the\s+)?(?:equations?|formulas?)|(?:the\s+)?(?:equations?|formulas?))(?:\s+(?:for|of))?\s*(.*)$/;
 const EXPLAIN = /^(?:explain|describe|tell me about|what(?:'s| is))\b\s*(.*)$/;
+const DUPLICATE = /^(?:duplicate|copy|clone|make a copy of)\b\s*(.*)$/;
+const MEASURE_DIRECT = /^(?:measure|measurement|measurements)\b/;
+const MEASURE_COMPUTE = /^(?:calculate|compute|find)\b/;
+const MEASURE_WHAT = /^what(?:'s| is| are)\b/;
+const MEASURE_NOUN =
+  /\b(?:volume|area|surface\s+area|perimeter|measurements?|dimensions?|size|vertices|edges|faces|triangles|polygons)\b/;
+const MEASURE_SHOW_NOUN =
+  /\b(?:volume|area|surface\s+area|perimeter|measurements?|dimensions?|size|number\s+of\s+(?:vertices|edges|faces|triangles|polygons)|(?:vertex|edge|face|triangle|polygon)\s+count)\b/;
+const SECTION_WORD = /\b(?:cross[- ]?section|section(?:\s+plane)?|cutting\s+plane|slice\s+plane)\b/;
+const VIEW_2D = /\b(?:2d|2-d|two[- ]dimensional|orthographic|plan\s+view|top\s+view|flat\s+view)\b/;
+const VIEW_3D = /\b(?:3d|3-d|three[- ]dimensional|perspective)\b/;
 
 /**
  * The local grammar: deterministic, offline, and fast.
@@ -41,6 +52,28 @@ export function parseLocalCommand(input: string): CommandEnvelope | null {
   }
   if (REDO.test(text)) {
     return envelope(raw, [{ type: "REDO" }]);
+  }
+
+  // Duplication before creation so "make a copy of the cube" never creates
+  // another plain cube.
+  const duplicate = DUPLICATE.exec(text);
+  if (duplicate) {
+    return envelope(raw, [duplicateAction(text, duplicate[1] ?? "")]);
+  }
+
+  const view = viewModeAction(text);
+  if (view) return envelope(raw, [view]);
+
+  const section = sectionAction(text);
+  if (section) return envelope(raw, [section]);
+
+  const resolution = resolutionAction(text);
+  if (resolution) return envelope(raw, [resolution]);
+
+  // Measurements are read-only and topology-derived; recognise them before
+  // generic explanations so "what is the volume of the cube" measures it.
+  if (isMeasurePhrase(text)) {
+    return envelope(raw, [{ type: "MEASURE", target: targetFor(text) }]);
   }
 
   // Explanations and equations run offline from the registry. They never
@@ -109,6 +142,164 @@ function createFrom(text: string, rawText: string): CommandEnvelope | null {
   if (Object.keys(appearance).length > 0) action.appearance = appearance;
 
   return envelope(rawText, [action]);
+}
+
+function looksLikeCreation(text: string): boolean {
+  const verb = CREATE_VERB.exec(text);
+  if (verb) {
+    const rest = verb[1];
+    if ((startsWithArticle(rest) || typeAtStart(rest)) && findObjectType(rest)) {
+      return true;
+    }
+  }
+  return typeAtStart(text.replace(/^(?:a|an)\s+/, ""));
+}
+
+function duplicateAction(text: string, rest: string): Action {
+  const action: Extract<Action, { type: "DUPLICATE_OBJECT" }> = {
+    type: "DUPLICATE_OBJECT",
+    target: targetFor(text),
+  };
+  const named = /\b(?:named|called)\s+([a-z0-9][a-z0-9 _-]*)$/.exec(text);
+  if (named) action.name = named[1].trim();
+
+  const distance = lengthInMillimetres(rest);
+  if (distance !== undefined) {
+    const delta: Vec3 = [0, 0, 0];
+    if (/\bright\b/.test(rest)) delta[0] += distance;
+    if (/\bleft\b/.test(rest)) delta[0] -= distance;
+    if (/\bup\b|\babove\b/.test(rest)) delta[1] += distance;
+    if (/\bdown\b|\bbelow\b/.test(rest)) delta[1] -= distance;
+    if (/\b(?:forward|forwards|front)\b/.test(rest)) delta[2] -= distance;
+    if (/\b(?:back|backward|backwards|behind)\b/.test(rest)) delta[2] += distance;
+    if (delta[0] === 0 && delta[1] === 0 && delta[2] === 0) {
+      if (/\b[xyz]\b/.test(rest)) delta[axisOf(rest)] += distance;
+    }
+    if (delta.some((value) => value !== 0)) action.offset = delta;
+  }
+  return action;
+}
+
+function viewModeAction(text: string): Action | null {
+  const is2d = VIEW_2D.test(text);
+  const is3d = VIEW_3D.test(text);
+  if (!is2d && !is3d) return null;
+  if (is2d && is3d) return null;
+  const switchLike =
+    /^(?:switch|go|change|set|use|enter|show|turn)\b/.test(text) ||
+    /^(?:to\s+)?(?:the\s+)?(?:2d|3d|two|three|orthographic|perspective|plan|top|flat)\b/.test(
+      text,
+    );
+  if (!switchLike) return null;
+  return { type: "SET_VIEW_MODE", mode: is2d ? "2d" : "3d" };
+}
+
+function sectionAction(text: string): Action | null {
+  const cutLike =
+    /^(?:cut|slice)\b/.test(text) &&
+    /\b(?:plane|axis|along|x|y|z|at\s+-?\d)\b/.test(text);
+  if (!SECTION_WORD.test(text) && !cutLike) return null;
+
+  const action: Extract<Action, { type: "SET_SECTION_PLANE" }> = {
+    type: "SET_SECTION_PLANE",
+  };
+  const axis = /(?:along\s+(?:the\s+)?)?\b([xyz])\b/.exec(text);
+  if (axis) action.axis = axis[1] as "x" | "y" | "z";
+
+  const offset = /(-?\d+(?:\.\d+)?)\s*(mm|cm|m|in)?\b/.exec(text);
+  if (offset) {
+    const unit = (offset[2] as LengthUnit | undefined) ?? "cm";
+    const value = Number(offset[1]);
+    action.offset =
+      value < 0 ? -toMillimetres(-value, unit) : toMillimetres(value, unit);
+  }
+
+  const off = /\b(?:off|hide|hidden|disable|disabled|deactivate|remove)\b/.test(text);
+  const on = /\b(?:on|show|enable|enabled|display)\b/.test(text);
+  if (off) action.enabled = false;
+  else if (on) action.enabled = true;
+  else if (action.axis === undefined && action.offset === undefined) action.enabled = true;
+
+  return action;
+}
+
+function resolutionAction(text: string): Action | null {
+  if (!/\b(?:resolution|segments?|tessellation|subdivisions?|detail)\b/.test(text)) {
+    return null;
+  }
+  if (looksLikeCreation(text)) return null;
+  const commandish =
+    /^(?:set|change|adjust|update|increase|decrease|raise|lower|reduce|use|switch|make|give|show|more|less|fewer|higher|high|low|medium|fine|coarser?|draft|max(?:imum)?|ultra|turn)\b/.test(
+      text,
+    ) ||
+    /\b(?:u\s*segments?|v\s*segments?|resolution|tessellation)\b/.test(text);
+  if (!commandish) return null;
+
+  const resolution: { uSegments?: number; vSegments?: number } = {};
+  const uMatch =
+    /\b(?:u\s*segments?|usegments?|u(?=\s*(?:=|:|to|of|at)?\s*\d))\s*(?:=|:|to|of|at)?\s*(\d+)/.exec(
+      text,
+    );
+  const vMatch =
+    /\b(?:v\s*segments?|vsegments?|v(?=\s*(?:=|:|to|of|at)?\s*\d))\s*(?:=|:|to|of|at)?\s*(\d+)/.exec(
+      text,
+    );
+  if (uMatch) resolution.uSegments = clamp(Math.round(Number(uMatch[1])), 2, 512);
+  if (vMatch) resolution.vSegments = clamp(Math.round(Number(vMatch[1])), 1, 256);
+
+  if (resolution.uSegments === undefined && resolution.vSegments === undefined) {
+    const after =
+      /\b(?:resolution|segments?|tessellation|detail)\s*(?:to|=|:|of|at)?\s*(\d+)(?:\s*(?:and|x|,)\s*(\d+))?/.exec(
+        text,
+      );
+    const before = /(\d+)\s*segments?\b/.exec(text);
+    if (after) {
+      resolution.uSegments = clamp(Math.round(Number(after[1])), 2, 512);
+      if (after[2]) resolution.vSegments = clamp(Math.round(Number(after[2])), 1, 256);
+    } else if (before) {
+      resolution.uSegments = clamp(Math.round(Number(before[1])), 2, 512);
+    }
+  }
+
+  if (resolution.uSegments === undefined && resolution.vSegments === undefined) {
+    if (
+      /\b(?:high(?:er)?|increase|max(?:imum)?|ultra|fine|finer|smoother|more\s+(?:detail|segments?))\b/.test(
+        text,
+      )
+    ) {
+      resolution.uSegments = 128;
+      resolution.vSegments = 32;
+    } else if (
+      /\b(?:low(?:er)?|decrease|reduce|fewer|coarse|coarser|draft|less\s+(?:detail|resolution))\b/.test(
+        text,
+      )
+    ) {
+      resolution.uSegments = 24;
+      resolution.vSegments = 8;
+    } else if (/\bmedium\b/.test(text)) {
+      resolution.uSegments = 64;
+      resolution.vSegments = 16;
+    }
+  }
+
+  if (resolution.uSegments === undefined && resolution.vSegments === undefined) {
+    return null;
+  }
+  return { type: "SET_RESOLUTION", target: targetFor(text), resolution };
+}
+
+function isMeasurePhrase(text: string): boolean {
+  if (MEASURE_DIRECT.test(text)) return true;
+  if (MEASURE_COMPUTE.test(text) && MEASURE_NOUN.test(text)) return true;
+  if (MEASURE_WHAT.test(text) && MEASURE_NOUN.test(text)) return true;
+  if (/^how\s+(?:big|large)\b/.test(text)) return true;
+  if (/^how\s+many\s+(?:vertices|edges|faces|triangles|polygons)\b/.test(text)) {
+    return true;
+  }
+  if (/^(?:show|give|tell)\b/.test(text) && MEASURE_SHOW_NOUN.test(text)) {
+    return true;
+  }
+  return false;
 }
 
 /** Units are converted to millimetres by the action engine, not here. */

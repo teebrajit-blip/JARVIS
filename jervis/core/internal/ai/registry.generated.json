@@ -3,13 +3,22 @@
     "type": "cube",
     "label": "Cube",
     "dimension": 3,
-    "synonyms": ["cube", "box", "square box"],
+    "synonyms": [
+      "cube",
+      "box",
+      "square box"
+    ],
     "params": {
       "sideLength": {
         "min": 1,
         "max": 10000,
         "default": 50,
-        "keywords": ["side length", "side", "edge length", "edge"]
+        "keywords": [
+          "side length",
+          "side",
+          "edge length",
+          "edge"
+        ]
       }
     },
     "capabilities": {
@@ -19,25 +28,43 @@
       "orientable": true
     },
     "shading": "flat",
-    "tessellation": { "uSegments": 1, "vSegments": 1 },
+    "tessellation": {
+      "uSegments": 1,
+      "vSegments": 1
+    },
     "explanation": "A cube is a regular hexahedron with six square faces, twelve equal edges and eight vertices. Its side length s is the only stored parameter.",
     "equations": [
-      { "label": "Volume", "latex": "V = s^{3}" },
-      { "label": "Surface area", "latex": "A = 6s^{2}" },
-      { "label": "Space diagonal", "latex": "d = \\sqrt{3}\\,s" }
+      {
+        "label": "Volume",
+        "latex": "V = s^{3}"
+      },
+      {
+        "label": "Surface area",
+        "latex": "A = 6s^{2}"
+      },
+      {
+        "label": "Space diagonal",
+        "latex": "d = \\sqrt{3}\\,s"
+      }
     ]
   },
   "sphere": {
     "type": "sphere",
     "label": "Sphere",
     "dimension": 3,
-    "synonyms": ["sphere", "ball", "globe"],
+    "synonyms": [
+      "sphere",
+      "ball",
+      "globe"
+    ],
     "params": {
       "radius": {
         "min": 1,
         "max": 5000,
         "default": 30,
-        "keywords": ["radius"]
+        "keywords": [
+          "radius"
+        ]
       }
     },
     "capabilities": {
@@ -47,30 +74,46 @@
       "orientable": true
     },
     "shading": "smooth",
-    "tessellation": { "uSegments": 48, "vSegments": 24 },
+    "tessellation": {
+      "uSegments": 48,
+      "vSegments": 24
+    },
     "explanation": "A sphere is the set of points at a fixed radius r from its centre. Its radius is the only stored parameter.",
     "equations": [
-      { "label": "Volume", "latex": "V = \\frac{4}{3}\\pi r^{3}" },
-      { "label": "Surface area", "latex": "A = 4\\pi r^{2}" }
+      {
+        "label": "Volume",
+        "latex": "V = \\frac{4}{3}\\pi r^{3}"
+      },
+      {
+        "label": "Surface area",
+        "latex": "A = 4\\pi r^{2}"
+      }
     ]
   },
   "cylinder": {
     "type": "cylinder",
     "label": "Cylinder",
     "dimension": 3,
-    "synonyms": ["cylinder"],
+    "synonyms": [
+      "cylinder"
+    ],
     "params": {
       "radius": {
         "min": 1,
         "max": 5000,
         "default": 25,
-        "keywords": ["radius"]
+        "keywords": [
+          "radius"
+        ]
       },
       "height": {
         "min": 1,
         "max": 10000,
         "default": 60,
-        "keywords": ["height", "tall"]
+        "keywords": [
+          "height",
+          "tall"
+        ]
       }
     },
     "capabilities": {
@@ -80,31 +123,50 @@
       "orientable": true
     },
     "shading": "flat",
-    "tessellation": { "uSegments": 64, "vSegments": 1 },
+    "tessellation": {
+      "uSegments": 64,
+      "vSegments": 1
+    },
     "explanation": "A right circular cylinder has two parallel circular faces of radius r separated by height h.",
     "equations": [
-      { "label": "Volume", "latex": "V = \\pi r^{2} h" },
-      { "label": "Lateral area", "latex": "L = 2\\pi r h" },
-      { "label": "Total surface area", "latex": "A = 2\\pi r(r + h)" }
+      {
+        "label": "Volume",
+        "latex": "V = \\pi r^{2} h"
+      },
+      {
+        "label": "Lateral area",
+        "latex": "L = 2\\pi r h"
+      },
+      {
+        "label": "Total surface area",
+        "latex": "A = 2\\pi r(r + h)"
+      }
     ]
   },
   "cone": {
     "type": "cone",
     "label": "Cone",
     "dimension": 3,
-    "synonyms": ["cone"],
+    "synonyms": [
+      "cone"
+    ],
     "params": {
       "radius": {
         "min": 1,
         "max": 5000,
         "default": 25,
-        "keywords": ["radius"]
+        "keywords": [
+          "radius"
+        ]
       },
       "height": {
         "min": 1,
         "max": 10000,
         "default": 60,
-        "keywords": ["height", "tall"]
+        "keywords": [
+          "height",
+          "tall"
+        ]
       }
     },
     "capabilities": {
@@ -114,31 +176,54 @@
       "orientable": true
     },
     "shading": "flat",
-    "tessellation": { "uSegments": 64, "vSegments": 1 },
+    "tessellation": {
+      "uSegments": 64,
+      "vSegments": 1
+    },
     "explanation": "A right circular cone has a circular base of radius r and an apex at height h above the centre.",
     "equations": [
-      { "label": "Slant height", "latex": "l = \\sqrt{r^{2} + h^{2}}" },
-      { "label": "Volume", "latex": "V = \\frac{1}{3}\\pi r^{2} h" },
-      { "label": "Total surface area", "latex": "A = \\pi r(r + l)" }
+      {
+        "label": "Slant height",
+        "latex": "l = \\sqrt{r^{2} + h^{2}}"
+      },
+      {
+        "label": "Volume",
+        "latex": "V = \\frac{1}{3}\\pi r^{2} h"
+      },
+      {
+        "label": "Total surface area",
+        "latex": "A = \\pi r(r + l)"
+      }
     ]
   },
   "torus": {
     "type": "torus",
     "label": "Torus",
     "dimension": 3,
-    "synonyms": ["torus", "donut", "doughnut", "ring"],
+    "synonyms": [
+      "torus",
+      "donut",
+      "doughnut",
+      "ring"
+    ],
     "params": {
       "radius": {
         "min": 5,
         "max": 5000,
         "default": 40,
-        "keywords": ["radius"]
+        "keywords": [
+          "radius"
+        ]
       },
       "tubeRadius": {
         "min": 1,
         "max": 2500,
         "default": 12,
-        "keywords": ["tube radius", "tube", "thickness"]
+        "keywords": [
+          "tube radius",
+          "tube",
+          "thickness"
+        ]
       }
     },
     "capabilities": {
@@ -148,31 +233,53 @@
       "orientable": true
     },
     "shading": "smooth",
-    "tessellation": { "uSegments": 64, "vSegments": 24 },
+    "tessellation": {
+      "uSegments": 64,
+      "vSegments": 24
+    },
     "explanation": "A torus is a ring-shaped surface with major radius R from the centre to the tube centre and tube radius r.",
     "equations": [
-      { "label": "Volume", "latex": "V = 2\\pi^{2} R r^{2}" },
-      { "label": "Surface area", "latex": "A = 4\\pi^{2} R r" },
-      { "label": "Parametric surface", "latex": "\\begin{aligned}x &= (R + r\\cos v)\\cos u\\\\ y &= (R + r\\cos v)\\sin u\\\\ z &= r\\sin v\\end{aligned}" }
+      {
+        "label": "Volume",
+        "latex": "V = 2\\pi^{2} R r^{2}"
+      },
+      {
+        "label": "Surface area",
+        "latex": "A = 4\\pi^{2} R r"
+      },
+      {
+        "label": "Parametric surface",
+        "latex": "\\begin{aligned}x &= (R + r\\cos v)\\cos u\\\\ y &= (R + r\\cos v)\\sin u\\\\ z &= r\\sin v\\end{aligned}"
+      }
     ]
   },
   "mobius": {
     "type": "mobius",
     "label": "Möbius band",
     "dimension": 3,
-    "synonyms": ["mobius band", "mobius strip", "mobius", "moebius"],
+    "synonyms": [
+      "mobius band",
+      "mobius strip",
+      "mobius",
+      "moebius"
+    ],
     "params": {
       "width": {
         "min": 1,
         "max": 5000,
         "default": 40,
-        "keywords": ["width", "wide"]
+        "keywords": [
+          "width",
+          "wide"
+        ]
       },
       "radius": {
         "min": 1,
         "max": 5000,
         "default": 20,
-        "keywords": ["radius"]
+        "keywords": [
+          "radius"
+        ]
       }
     },
     "capabilities": {
@@ -182,26 +289,48 @@
       "orientable": false
     },
     "shading": "flat",
-    "tessellation": { "uSegments": 96, "vSegments": 8 },
+    "tessellation": {
+      "uSegments": 96,
+      "vSegments": 8
+    },
     "explanation": "A Möbius band is a one-sided, non-orientable surface made by joining the ends of a strip after a half twist. It has a single boundary curve.",
     "equations": [
-      { "label": "Centreline radius", "latex": "R" },
-      { "label": "Band width", "latex": "w" },
-      { "label": "Parametric surface", "latex": "\\begin{aligned}x(u,v) &= \\left(R + v\\cos\\tfrac{u}{2}\\right)\\cos u\\\\ y(u,v) &= \\left(R + v\\cos\\tfrac{u}{2}\\right)\\sin u\\\\ z(u,v) &= v\\sin\\tfrac{u}{2}\\end{aligned}" },
-      { "label": "Parameter domain", "latex": "-\\tfrac{w}{2} \\le v \\le \\tfrac{w}{2},\\quad 0 \\le u < 2\\pi" }
+      {
+        "label": "Centreline radius",
+        "latex": "R"
+      },
+      {
+        "label": "Band width",
+        "latex": "w"
+      },
+      {
+        "label": "Parametric surface",
+        "latex": "\\begin{aligned}x(u,v) &= \\left(R + v\\cos\\tfrac{u}{2}\\right)\\cos u\\\\ y(u,v) &= \\left(R + v\\cos\\tfrac{u}{2}\\right)\\sin u\\\\ z(u,v) &= v\\sin\\tfrac{u}{2}\\end{aligned}"
+      },
+      {
+        "label": "Parameter domain",
+        "latex": "-\\tfrac{w}{2} \\le v \\le \\tfrac{w}{2},\\quad 0 \\le u < 2\\pi"
+      }
     ]
   },
   "pentagon": {
     "type": "pentagon",
     "label": "Pentagon",
     "dimension": 2,
-    "synonyms": ["pentagon"],
+    "synonyms": [
+      "pentagon"
+    ],
     "params": {
       "sideLength": {
         "min": 1,
         "max": 10000,
         "default": 40,
-        "keywords": ["side length", "side", "edge length", "edge"]
+        "keywords": [
+          "side length",
+          "side",
+          "edge length",
+          "edge"
+        ]
       }
     },
     "capabilities": {
@@ -211,11 +340,938 @@
       "orientable": true
     },
     "shading": "flat",
-    "tessellation": { "uSegments": 5, "vSegments": 1 },
+    "tessellation": {
+      "uSegments": 5,
+      "vSegments": 1
+    },
     "explanation": "A regular pentagon is a five-sided polygon with equal sides and equal interior angles of 108°.",
     "equations": [
-      { "label": "Perimeter", "latex": "P = 5s" },
-      { "label": "Area", "latex": "A = \\frac{1}{4}\\sqrt{5(5 + 2\\sqrt{5})}\\,s^{2}" }
+      {
+        "label": "Perimeter",
+        "latex": "P = 5s"
+      },
+      {
+        "label": "Area",
+        "latex": "A = \\frac{1}{4}\\sqrt{5(5 + 2\\sqrt{5})}\\,s^{2}"
+      }
+    ]
+  },
+  "triangle": {
+    "type": "triangle",
+    "label": "Triangle",
+    "dimension": 2,
+    "synonyms": [
+      "triangle",
+      "equilateral triangle"
+    ],
+    "params": {
+      "sideLength": {
+        "min": 1,
+        "max": 10000,
+        "default": 40,
+        "keywords": [
+          "side length",
+          "side",
+          "edge length",
+          "edge"
+        ]
+      }
+    },
+    "capabilities": {
+      "faceDiagonals": true,
+      "bodyDiagonals": false,
+      "quadDiagonals": false,
+      "orientable": true
+    },
+    "shading": "flat",
+    "tessellation": {
+      "uSegments": 3,
+      "vSegments": 1
+    },
+    "explanation": "An equilateral triangle is a three-sided regular polygon with equal sides and interior angles of 60°, lying in the XY plane at z = 0.",
+    "equations": [
+      {
+        "label": "Perimeter",
+        "latex": "P = 3s"
+      },
+      {
+        "label": "Area",
+        "latex": "A = \\frac{\\sqrt{3}}{4}s^{2}"
+      },
+      {
+        "label": "Height",
+        "latex": "h = \\frac{\\sqrt{3}}{2}s"
+      }
+    ]
+  },
+  "square": {
+    "type": "square",
+    "label": "Square",
+    "dimension": 2,
+    "synonyms": [
+      "square"
+    ],
+    "params": {
+      "sideLength": {
+        "min": 1,
+        "max": 10000,
+        "default": 40,
+        "keywords": [
+          "side length",
+          "side",
+          "edge length",
+          "edge"
+        ]
+      }
+    },
+    "capabilities": {
+      "faceDiagonals": true,
+      "bodyDiagonals": false,
+      "quadDiagonals": false,
+      "orientable": true
+    },
+    "shading": "flat",
+    "tessellation": {
+      "uSegments": 4,
+      "vSegments": 1
+    },
+    "explanation": "A square is a regular quadrilateral in the XY plane at z = 0 with four equal sides and four right angles.",
+    "equations": [
+      {
+        "label": "Perimeter",
+        "latex": "P = 4s"
+      },
+      {
+        "label": "Area",
+        "latex": "A = s^{2}"
+      },
+      {
+        "label": "Diagonal",
+        "latex": "d = \\sqrt{2}\\,s"
+      }
+    ]
+  },
+  "rectangle": {
+    "type": "rectangle",
+    "label": "Rectangle",
+    "dimension": 2,
+    "synonyms": [
+      "rectangle",
+      "oblong"
+    ],
+    "params": {
+      "width": {
+        "min": 1,
+        "max": 10000,
+        "default": 60,
+        "keywords": [
+          "width",
+          "wide"
+        ]
+      },
+      "height": {
+        "min": 1,
+        "max": 10000,
+        "default": 40,
+        "keywords": [
+          "height",
+          "tall"
+        ]
+      }
+    },
+    "capabilities": {
+      "faceDiagonals": true,
+      "bodyDiagonals": false,
+      "quadDiagonals": false,
+      "orientable": true
+    },
+    "shading": "flat",
+    "tessellation": {
+      "uSegments": 4,
+      "vSegments": 1
+    },
+    "explanation": "A rectangle is a quadrilateral in the XY plane at z = 0 with four right angles, width w and height h.",
+    "equations": [
+      {
+        "label": "Perimeter",
+        "latex": "P = 2(w + h)"
+      },
+      {
+        "label": "Area",
+        "latex": "A = wh"
+      },
+      {
+        "label": "Diagonal",
+        "latex": "d = \\sqrt{w^{2} + h^{2}}"
+      }
+    ]
+  },
+  "hexagon": {
+    "type": "hexagon",
+    "label": "Hexagon",
+    "dimension": 2,
+    "synonyms": [
+      "hexagon"
+    ],
+    "params": {
+      "sideLength": {
+        "min": 1,
+        "max": 10000,
+        "default": 40,
+        "keywords": [
+          "side length",
+          "side",
+          "edge length",
+          "edge"
+        ]
+      }
+    },
+    "capabilities": {
+      "faceDiagonals": true,
+      "bodyDiagonals": false,
+      "quadDiagonals": false,
+      "orientable": true
+    },
+    "shading": "flat",
+    "tessellation": {
+      "uSegments": 6,
+      "vSegments": 1
+    },
+    "explanation": "A regular hexagon is a six-sided polygon with equal sides and interior angles of 120° in the XY plane at z = 0.",
+    "equations": [
+      {
+        "label": "Perimeter",
+        "latex": "P = 6s"
+      },
+      {
+        "label": "Area",
+        "latex": "A = \\frac{3\\sqrt{3}}{2}s^{2}"
+      },
+      {
+        "label": "Interior angle",
+        "latex": "\\theta = 120^{\\circ}"
+      }
+    ]
+  },
+  "octagon": {
+    "type": "octagon",
+    "label": "Octagon",
+    "dimension": 2,
+    "synonyms": [
+      "octagon"
+    ],
+    "params": {
+      "sideLength": {
+        "min": 1,
+        "max": 10000,
+        "default": 40,
+        "keywords": [
+          "side length",
+          "side",
+          "edge length",
+          "edge"
+        ]
+      }
+    },
+    "capabilities": {
+      "faceDiagonals": true,
+      "bodyDiagonals": false,
+      "quadDiagonals": false,
+      "orientable": true
+    },
+    "shading": "flat",
+    "tessellation": {
+      "uSegments": 8,
+      "vSegments": 1
+    },
+    "explanation": "A regular octagon is an eight-sided polygon with equal sides and interior angles of 135° in the XY plane at z = 0.",
+    "equations": [
+      {
+        "label": "Perimeter",
+        "latex": "P = 8s"
+      },
+      {
+        "label": "Area",
+        "latex": "A = 2(1 + \\sqrt{2})s^{2}"
+      },
+      {
+        "label": "Interior angle",
+        "latex": "\\theta = 135^{\\circ}"
+      }
+    ]
+  },
+  "circle": {
+    "type": "circle",
+    "label": "Circle",
+    "dimension": 2,
+    "synonyms": [
+      "circle",
+      "disc",
+      "disk"
+    ],
+    "params": {
+      "radius": {
+        "min": 1,
+        "max": 10000,
+        "default": 25,
+        "keywords": [
+          "radius"
+        ]
+      }
+    },
+    "capabilities": {
+      "faceDiagonals": false,
+      "bodyDiagonals": false,
+      "quadDiagonals": false,
+      "orientable": true
+    },
+    "shading": "flat",
+    "tessellation": {
+      "uSegments": 64,
+      "vSegments": 1
+    },
+    "explanation": "A circle is the set of points at radius r from a centre, tessellated as a regular polygon in the XY plane at z = 0.",
+    "equations": [
+      {
+        "label": "Circumference",
+        "latex": "C = 2\\pi r"
+      },
+      {
+        "label": "Area",
+        "latex": "A = \\pi r^{2}"
+      }
+    ]
+  },
+  "ellipse": {
+    "type": "ellipse",
+    "label": "Ellipse",
+    "dimension": 2,
+    "synonyms": [
+      "ellipse",
+      "oval"
+    ],
+    "params": {
+      "width": {
+        "min": 1,
+        "max": 10000,
+        "default": 80,
+        "keywords": [
+          "width",
+          "wide",
+          "major axis"
+        ]
+      },
+      "height": {
+        "min": 1,
+        "max": 10000,
+        "default": 50,
+        "keywords": [
+          "height",
+          "tall",
+          "minor axis"
+        ]
+      }
+    },
+    "capabilities": {
+      "faceDiagonals": false,
+      "bodyDiagonals": false,
+      "quadDiagonals": false,
+      "orientable": true
+    },
+    "shading": "flat",
+    "tessellation": {
+      "uSegments": 64,
+      "vSegments": 1
+    },
+    "explanation": "An ellipse is the set of points whose distances to two foci sum to a constant; its full axes are width w and height h in the XY plane.",
+    "equations": [
+      {
+        "label": "Semi-axes",
+        "latex": "a = \\tfrac{w}{2},\\quad b = \\tfrac{h}{2}"
+      },
+      {
+        "label": "Area",
+        "latex": "A = \\pi a b"
+      },
+      {
+        "label": "Perimeter (Ramanujan)",
+        "latex": "P \\approx \\pi\\left[3(a+b) - \\sqrt{(3a+b)(a+3b)}\\right]"
+      }
+    ]
+  },
+  "star": {
+    "type": "star",
+    "label": "Star",
+    "dimension": 2,
+    "synonyms": [
+      "star",
+      "five-pointed star",
+      "star polygon"
+    ],
+    "params": {
+      "radius": {
+        "min": 1,
+        "max": 10000,
+        "default": 30,
+        "keywords": [
+          "outer radius",
+          "radius"
+        ]
+      },
+      "innerRadius": {
+        "min": 0.5,
+        "max": 9999,
+        "default": 12,
+        "keywords": [
+          "inner radius",
+          "inner"
+        ]
+      }
+    },
+    "capabilities": {
+      "faceDiagonals": true,
+      "bodyDiagonals": false,
+      "quadDiagonals": false,
+      "orientable": true
+    },
+    "shading": "flat",
+    "tessellation": {
+      "uSegments": 10,
+      "vSegments": 1
+    },
+    "explanation": "A five-pointed star is a concave ten-vertex polygon alternating between an outer radius R and an inner radius r in the XY plane.",
+    "equations": [
+      {
+        "label": "Area",
+        "latex": "A = 5 R r \\sin 36^{\\circ}"
+      },
+      {
+        "label": "Point angle",
+        "latex": "\\theta = 36^{\\circ}"
+      }
+    ]
+  },
+  "parabola": {
+    "type": "parabola",
+    "label": "Parabola",
+    "dimension": 2,
+    "synonyms": [
+      "parabola",
+      "parabolic curve"
+    ],
+    "params": {
+      "focalLength": {
+        "min": 0.25,
+        "max": 5000,
+        "default": 20,
+        "keywords": [
+          "focal length",
+          "focus",
+          "focal"
+        ]
+      },
+      "domain": {
+        "min": 1,
+        "max": 20000,
+        "default": 160,
+        "keywords": [
+          "domain",
+          "width",
+          "span"
+        ]
+      }
+    },
+    "capabilities": {
+      "faceDiagonals": false,
+      "bodyDiagonals": false,
+      "quadDiagonals": false,
+      "orientable": true
+    },
+    "shading": "flat",
+    "tessellation": {
+      "uSegments": 64,
+      "vSegments": 1
+    },
+    "explanation": "A parabola is the locus of points equidistant from a focus and a directrix. It is unbounded, so it is clipped to an explicit horizontal domain in the XY plane.",
+    "equations": [
+      {
+        "label": "Equation",
+        "latex": "y = \\frac{x^{2}}{4f}"
+      },
+      {
+        "label": "Domain",
+        "latex": "-\\tfrac{D}{2} \\le x \\le \\tfrac{D}{2}"
+      }
+    ]
+  },
+  "hyperbola": {
+    "type": "hyperbola",
+    "label": "Hyperbola",
+    "dimension": 2,
+    "synonyms": [
+      "hyperbola",
+      "hyperbolic curve"
+    ],
+    "params": {
+      "semiMajor": {
+        "min": 0.5,
+        "max": 5000,
+        "default": 20,
+        "keywords": [
+          "semi major axis",
+          "semi-major axis",
+          "semi major",
+          "major axis"
+        ]
+      },
+      "semiMinor": {
+        "min": 0.5,
+        "max": 5000,
+        "default": 20,
+        "keywords": [
+          "semi minor axis",
+          "semi-minor axis",
+          "semi minor",
+          "minor axis"
+        ]
+      },
+      "domain": {
+        "min": 1,
+        "max": 20000,
+        "default": 120,
+        "keywords": [
+          "domain",
+          "span",
+          "reach"
+        ]
+      }
+    },
+    "capabilities": {
+      "faceDiagonals": false,
+      "bodyDiagonals": false,
+      "quadDiagonals": false,
+      "orientable": true
+    },
+    "shading": "flat",
+    "tessellation": {
+      "uSegments": 64,
+      "vSegments": 1
+    },
+    "explanation": "A hyperbola has two branches x²/a² − y²/b² = 1. It is unbounded, so both branches are clipped to the explicit horizontal domain |x| ≤ D in the XY plane.",
+    "equations": [
+      {
+        "label": "Equation",
+        "latex": "\\frac{x^{2}}{a^{2}} - \\frac{y^{2}}{b^{2}} = 1"
+      },
+      {
+        "label": "Domain",
+        "latex": "|x| \\le D,\\quad D > a"
+      }
+    ]
+  },
+  "tetrahedron": {
+    "type": "tetrahedron",
+    "label": "Tetrahedron",
+    "dimension": 3,
+    "synonyms": [
+      "tetrahedron",
+      "tetra"
+    ],
+    "params": {
+      "sideLength": {
+        "min": 1,
+        "max": 10000,
+        "default": 40,
+        "keywords": [
+          "side length",
+          "side",
+          "edge length",
+          "edge"
+        ]
+      }
+    },
+    "capabilities": {
+      "faceDiagonals": false,
+      "bodyDiagonals": false,
+      "quadDiagonals": false,
+      "orientable": true
+    },
+    "shading": "flat",
+    "tessellation": {
+      "uSegments": 1,
+      "vSegments": 1
+    },
+    "explanation": "A regular tetrahedron is a Platonic solid with four equilateral triangular faces, six edges and four vertices.",
+    "equations": [
+      {
+        "label": "Volume",
+        "latex": "V = \\frac{a^{3}}{6\\sqrt{2}}"
+      },
+      {
+        "label": "Surface area",
+        "latex": "A = \\sqrt{3}\\,a^{2}"
+      },
+      {
+        "label": "Height",
+        "latex": "h = \\sqrt{\\tfrac{2}{3}}\\,a"
+      }
+    ]
+  },
+  "octahedron": {
+    "type": "octahedron",
+    "label": "Octahedron",
+    "dimension": 3,
+    "synonyms": [
+      "octahedron",
+      "octa"
+    ],
+    "params": {
+      "sideLength": {
+        "min": 1,
+        "max": 10000,
+        "default": 40,
+        "keywords": [
+          "side length",
+          "side",
+          "edge length",
+          "edge"
+        ]
+      }
+    },
+    "capabilities": {
+      "faceDiagonals": false,
+      "bodyDiagonals": true,
+      "quadDiagonals": false,
+      "orientable": true
+    },
+    "shading": "flat",
+    "tessellation": {
+      "uSegments": 1,
+      "vSegments": 1
+    },
+    "explanation": "A regular octahedron is a Platonic solid with eight equilateral triangular faces, twelve edges, six vertices and three body diagonals.",
+    "equations": [
+      {
+        "label": "Volume",
+        "latex": "V = \\frac{\\sqrt{2}}{3}a^{3}"
+      },
+      {
+        "label": "Surface area",
+        "latex": "A = 2\\sqrt{3}\\,a^{2}"
+      },
+      {
+        "label": "Space diagonal",
+        "latex": "d = \\sqrt{2}\\,a"
+      }
+    ]
+  },
+  "icosahedron": {
+    "type": "icosahedron",
+    "label": "Icosahedron",
+    "dimension": 3,
+    "synonyms": [
+      "icosahedron",
+      "icosa"
+    ],
+    "params": {
+      "sideLength": {
+        "min": 1,
+        "max": 10000,
+        "default": 40,
+        "keywords": [
+          "side length",
+          "side",
+          "edge length",
+          "edge"
+        ]
+      }
+    },
+    "capabilities": {
+      "faceDiagonals": false,
+      "bodyDiagonals": true,
+      "quadDiagonals": false,
+      "orientable": true
+    },
+    "shading": "flat",
+    "tessellation": {
+      "uSegments": 1,
+      "vSegments": 1
+    },
+    "explanation": "A regular icosahedron is a Platonic solid with twenty equilateral triangular faces, thirty edges and twelve vertices.",
+    "equations": [
+      {
+        "label": "Volume",
+        "latex": "V = \\frac{5(3 + \\sqrt{5})}{12}a^{3}"
+      },
+      {
+        "label": "Surface area",
+        "latex": "A = 5\\sqrt{3}\\,a^{2}"
+      },
+      {
+        "label": "Circumradius",
+        "latex": "R = \\frac{a}{4}\\sqrt{10 + 2\\sqrt{5}}"
+      }
+    ]
+  },
+  "dodecahedron": {
+    "type": "dodecahedron",
+    "label": "Dodecahedron",
+    "dimension": 3,
+    "synonyms": [
+      "dodecahedron",
+      "dodeca"
+    ],
+    "params": {
+      "sideLength": {
+        "min": 1,
+        "max": 10000,
+        "default": 40,
+        "keywords": [
+          "side length",
+          "side",
+          "edge length",
+          "edge"
+        ]
+      }
+    },
+    "capabilities": {
+      "faceDiagonals": true,
+      "bodyDiagonals": true,
+      "quadDiagonals": false,
+      "orientable": true
+    },
+    "shading": "flat",
+    "tessellation": {
+      "uSegments": 1,
+      "vSegments": 1
+    },
+    "explanation": "A regular dodecahedron is a Platonic solid with twelve regular pentagonal faces, thirty edges and twenty vertices.",
+    "equations": [
+      {
+        "label": "Volume",
+        "latex": "V = \\frac{15 + 7\\sqrt{5}}{4}a^{3}"
+      },
+      {
+        "label": "Surface area",
+        "latex": "A = 3\\sqrt{25 + 10\\sqrt{5}}\\,a^{2}"
+      },
+      {
+        "label": "Circumradius",
+        "latex": "R = \\frac{a}{4}\\sqrt{3}(1 + \\sqrt{5})"
+      }
+    ]
+  },
+  "prism": {
+    "type": "prism",
+    "label": "Prism",
+    "dimension": 3,
+    "synonyms": [
+      "prism",
+      "regular prism",
+      "polygonal prism"
+    ],
+    "params": {
+      "radius": {
+        "min": 1,
+        "max": 5000,
+        "default": 25,
+        "keywords": [
+          "radius"
+        ]
+      },
+      "height": {
+        "min": 1,
+        "max": 10000,
+        "default": 60,
+        "keywords": [
+          "height",
+          "tall"
+        ]
+      }
+    },
+    "capabilities": {
+      "faceDiagonals": true,
+      "bodyDiagonals": true,
+      "quadDiagonals": false,
+      "orientable": true
+    },
+    "shading": "flat",
+    "tessellation": {
+      "uSegments": 6,
+      "vSegments": 1
+    },
+    "explanation": "A regular n-gonal prism has two congruent regular polygon caps around the Y axis. The resolution count uSegments chooses n sides.",
+    "equations": [
+      {
+        "label": "Base area",
+        "latex": "B = \\frac{n}{2}R^{2}\\sin\\frac{2\\pi}{n}"
+      },
+      {
+        "label": "Volume",
+        "latex": "V = B h"
+      },
+      {
+        "label": "Side length",
+        "latex": "s = 2R\\sin\\frac{\\pi}{n}"
+      }
+    ]
+  },
+  "pyramid": {
+    "type": "pyramid",
+    "label": "Pyramid",
+    "dimension": 3,
+    "synonyms": [
+      "pyramid",
+      "regular pyramid",
+      "gonal pyramid"
+    ],
+    "params": {
+      "radius": {
+        "min": 1,
+        "max": 5000,
+        "default": 25,
+        "keywords": [
+          "radius"
+        ]
+      },
+      "height": {
+        "min": 1,
+        "max": 10000,
+        "default": 60,
+        "keywords": [
+          "height",
+          "tall"
+        ]
+      }
+    },
+    "capabilities": {
+      "faceDiagonals": true,
+      "bodyDiagonals": false,
+      "quadDiagonals": false,
+      "orientable": true
+    },
+    "shading": "flat",
+    "tessellation": {
+      "uSegments": 6,
+      "vSegments": 1
+    },
+    "explanation": "A regular n-gonal pyramid has a regular polygon base around the Y axis and an apex at height h. The resolution count uSegments chooses n.",
+    "equations": [
+      {
+        "label": "Base area",
+        "latex": "B = \\frac{n}{2}R^{2}\\sin\\frac{2\\pi}{n}"
+      },
+      {
+        "label": "Volume",
+        "latex": "V = \\frac{1}{3} B h"
+      },
+      {
+        "label": "Slant height",
+        "latex": "l = \\sqrt{h^{2} + R^{2}\\cos^{2}\\frac{\\pi}{n}}"
+      }
+    ]
+  },
+  "klein": {
+    "type": "klein",
+    "label": "Klein bottle",
+    "dimension": 3,
+    "synonyms": [
+      "klein bottle",
+      "klein",
+      "klein surface"
+    ],
+    "params": {
+      "radius": {
+        "min": 2,
+        "max": 5000,
+        "default": 30,
+        "keywords": [
+          "radius"
+        ]
+      },
+      "tubeRadius": {
+        "min": 0.5,
+        "max": 2500,
+        "default": 12,
+        "keywords": [
+          "tube radius",
+          "tube",
+          "thickness"
+        ]
+      }
+    },
+    "capabilities": {
+      "faceDiagonals": false,
+      "bodyDiagonals": false,
+      "quadDiagonals": true,
+      "orientable": false
+    },
+    "shading": "smooth",
+    "tessellation": {
+      "uSegments": 96,
+      "vSegments": 32
+    },
+    "explanation": "A Klein bottle is a closed, one-sided, non-orientable surface with no boundary. This is its figure-8 immersion around the Y axis, rendered double-sided.",
+    "equations": [
+      {
+        "label": "Figure-8 immersion",
+        "latex": "\\begin{aligned}x &= \\left(R + r(\\cos\\tfrac{u}{2}\\sin v - \\sin\\tfrac{u}{2}\\sin 2v)\\right)\\cos u\\\\ y &= r\\left(\\sin\\tfrac{u}{2}\\sin v + \\cos\\tfrac{u}{2}\\sin 2v\\right)\\\\ z &= \\left(R + r(\\cos\\tfrac{u}{2}\\sin v - \\sin\\tfrac{u}{2}\\sin 2v)\\right)\\sin u\\end{aligned}"
+      },
+      {
+        "label": "Parameter domain",
+        "latex": "0 \\le u < 2\\pi,\\quad 0 \\le v < 2\\pi"
+      }
+    ]
+  },
+  "helicoid": {
+    "type": "helicoid",
+    "label": "Helicoid",
+    "dimension": 3,
+    "synonyms": [
+      "helicoid",
+      "helicoid surface",
+      "spiral ramp"
+    ],
+    "params": {
+      "radius": {
+        "min": 1,
+        "max": 5000,
+        "default": 30,
+        "keywords": [
+          "radius"
+        ]
+      },
+      "height": {
+        "min": 1,
+        "max": 10000,
+        "default": 60,
+        "keywords": [
+          "height",
+          "turn height"
+        ]
+      }
+    },
+    "capabilities": {
+      "faceDiagonals": false,
+      "bodyDiagonals": false,
+      "quadDiagonals": true,
+      "orientable": true
+    },
+    "shading": "smooth",
+    "tessellation": {
+      "uSegments": 48,
+      "vSegments": 64
+    },
+    "explanation": "A helicoid is a ruled minimal surface swept by a line rotating around the Y axis while rising. This finite strip makes two turns over height h with half-width R and is open at its rims.",
+    "equations": [
+      {
+        "label": "Parametric surface",
+        "latex": "\\begin{aligned}x &= (2u - 1)R\\cos v\\\\ y &= h\\left(\\frac{v}{4\\pi} - \\frac{1}{2}\\right)\\\\ z &= (2u - 1)R\\sin v\\end{aligned}"
+      },
+      {
+        "label": "Parameter domain",
+        "latex": "0 \\le u \\le 1,\\quad 0 \\le v \\le 4\\pi"
+      }
     ]
   }
 }

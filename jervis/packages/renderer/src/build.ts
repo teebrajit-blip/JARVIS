@@ -1,8 +1,16 @@
 // Build a Three.js view of one scene object. The scene document is immutable,
 // so this is a pure mapping from stored parameters + appearance to drawable
 // resources. It never reads or writes the store.
-import { objectDiagonals, objectMesh, objectType, type IndexedMesh } from "@jervis/geometry";
-import type { SceneObject } from "@jervis/scene";
+import {
+  objectDiagonals,
+  objectMesh,
+  objectType,
+  sectionSegments,
+  type IndexedMesh,
+} from "@jervis/geometry";
+import type { SceneDocument, SceneObject } from "@jervis/scene";
+
+type SectionState = NonNullable<SceneDocument["section"]>;
 import {
   BufferAttribute,
   BufferGeometry,
@@ -92,12 +100,16 @@ export function buildObjectView(object: SceneObject, selected: boolean): ObjectV
   const lineMaterials: LineMaterial[] = [];
   const view: ObjectView = { id: object.id, object, group, surface, lineMaterials };
 
-  if (appearance.showEdges && !appearance.wireframe && mesh.featureEdges.length > 0) {
+  const curve = mesh.indices.length === 0 && mesh.featureEdges.length > 0;
+  if (
+    mesh.featureEdges.length > 0 &&
+    (curve || (appearance.showEdges && !appearance.wireframe))
+  ) {
     const line = segments(mesh, mesh.featureEdges);
     if (line) {
       const lineMaterial = new LineMaterial({
         color: selected ? PALETTE.edgeSelected : PALETTE.edge,
-        linewidth: selected ? 2.4 : 1.8,
+        linewidth: curve ? (selected ? 2.8 : 2.2) : selected ? 2.4 : 1.8,
         transparent: true,
         opacity: 0.98,
         depthTest: false,
@@ -161,6 +173,46 @@ export function buildObjectView(object: SceneObject, selected: boolean): ObjectV
   }
 
   return view;
+}
+
+/** One world-space cross-section overlay, disposed as a unit. */
+export interface SectionOverlay {
+  object: LineSegments2;
+  setResolution: (width: number, height: number) => void;
+  dispose: () => void;
+}
+
+/**
+ * Intersect a mesh (already in world millimetres) with an axis-aligned
+ * section plane and wrap the resulting segments for the viewport.
+ */
+export function buildSectionOverlay(
+  mesh: IndexedMesh,
+  section: SectionState,
+): SectionOverlay | null {
+  const positions = sectionSegments(mesh, section);
+  if (positions.length === 0) return null;
+  const geometry = new LineSegmentsGeometry();
+  geometry.setPositions(positions);
+  geometry.computeBoundingSphere();
+  const material = new LineMaterial({
+    color: PALETTE.section,
+    linewidth: 2.8,
+    transparent: true,
+    opacity: 0.98,
+    depthTest: false,
+    depthWrite: false,
+  });
+  const object = new LineSegments2(geometry, material);
+  object.renderOrder = 150;
+  return {
+    object,
+    setResolution: (width, height) => material.resolution.set(width, height),
+    dispose: () => {
+      geometry.dispose();
+      material.dispose();
+    },
+  };
 }
 
 /** Dispose every resource owned by a view. */

@@ -6,19 +6,16 @@ A local-first desktop creation workspace driven by voice, gestures and typed
 commands. This repository implements the v1.1 architecture: a thin Tauri (Rust)
 shell, a React/TypeScript frontend, and a Go core sidecar.
 
-> **Phase 8 status.** All ten first-milestone steps still work: launch, create a
-> Möbius band by command, rotate it, change transparency, show vertices and
-> edges, edit it in the properties panel, save and reopen it identically, export
-> GLB/PNG/OBJ/STL/SVG, enable gesture control, manipulate a vertex with a
-> pinching hand, and ask for any of it by voice. Phase 8 adds the optional
-> online fallback: when the local grammar does not match and **Online AI
-> fallback (Gemini)** is enabled in Assistant settings, the Go core asks Gemini
-> for one structured `CommandEnvelope`, validates it against the same JSON
-> Schema in Go and again in the frontend, and only then lets the Action Engine
-> apply it. Online AI is off by default; local commands, voice, gestures and
-> exports work with no network, no key and no AI module. “explain the cube” and
-> “show equations for a sphere” work fully offline with KaTeX, and API keys
-> live only in Windows Credential Manager.
+> **Phase 9 status.** All ten first-milestone steps still work, phase 8 keeps
+> optional Gemini fallback and offline KaTeX explanations, and phase 9 adds the
+> 25-shape v1.0 library: 11 planar 2D shapes (`triangle`, `square`, `rectangle`,
+> `pentagon`, `hexagon`, `octagon`, `circle`, `ellipse`, `star`, `parabola`,
+> `hyperbola`) and 14 3D types including Platonic solids, prisms/pyramids, a
+> Klein bottle and a helicoid. It also adds an undoable 2D mode with a locked
+> orthographic camera and XY grid snapping, per-object resolution editing,
+> duplication, axis-aligned cross-sections and topology-derived measurements.
+> Everything runs offline with no network, no key and no AI module; online AI is
+> off by default and API keys live only in Windows Credential Manager.
 
 ---
 
@@ -64,6 +61,14 @@ undo
 redo
 explain the cube
 show equations for a sphere
+create a triangle
+create a dodecahedron
+create a Klein bottle
+switch to 2D
+set resolution to 32
+duplicate the square 5 cm right
+measure the rectangle
+show cross-section along x at 10 mm
 ```
 
 Drag in the viewport to orbit, scroll to zoom, and click a surface to select
@@ -167,7 +172,7 @@ jervis/
 │   └── src/              React app, status bar, IPC client, scene store, viewport
 ├── packages/
 │   ├── schemas/          JSON Schemas (source of truth) + generated TS/Zod
-│   ├── geometry/         object registry (phase 2) + generators (phase 3)
+│   ├── geometry/         object registry + 25 shape generators, measurement/sections
 │   ├── scene/            scene document + Immer history (phase 2)
 │   ├── commands/         grammar, validation, Action Engine (phase 2/4)
 │   ├── interaction/      input normalisation + leases (phase 4/6)
@@ -201,6 +206,8 @@ jervis/
 | `pnpm test:phase7:packaged` | Release app with the voice fixture: wake → create Möbius → save → overlay → no orphaned core |
 | `pnpm test:phase8` | Math grammar/engine, AI routing, scene-summary budget, KaTeX and Go AI/IPC/schema/secrets/storage |
 | `pnpm test:phase8:acceptance` | Real core + mock Gemini: credential round-trip, opt-in, structured output, retry, breaker, audit and key-leak checks |
+| `pnpm test:phase9` | Geometry for all 25 shapes, measurements, sections, grammar/engine, renderer overlays, read-only store paths and Go schema/AI/IPC |
+| `pnpm test:phase9:acceptance` | Offline schema-validated catalog: all 25 shapes, 2D mode, sections, resolution, duplication and measurement undo/redo |
 | `pnpm models` | Download the optional MediaPipe Hand Landmarker model |
 | `pnpm models:voice` | Download the optional Vosk model and native runtime for live voice |
 | `pnpm test` | All Vitest tests + Go tests |
@@ -461,6 +468,52 @@ jervis/
   HTML and malformed formulas degrade instead of throwing. Voice replies
   summarise the equation labels.
 
+## Shape library, 2D mode, sections and measurement (phase 9)
+
+- **25-type catalog in one registry.** `packages/geometry/src/registry.json`
+  defines 11 planar 2D shapes (`triangle`, `square`, `rectangle`, `pentagon`,
+  `hexagon`, `octagon`, `circle`, `ellipse`, `star`, `parabola`, `hyperbola`)
+  and 14 3D types (`cube`, `sphere`, `cylinder`, `cone`, `torus`, `mobius`,
+  `tetrahedron`, `octahedron`, `icosahedron`, `dodecahedron`, `prism`,
+  `pyramid`, `klein`, `helicoid`). Each entry carries parameter ranges and
+  defaults, capabilities, shading, tessellation defaults, explanations,
+  equations and a pure generator. The same registry reaches the grammar,
+  properties panel, offline explanations and the Go Gemini prompt via
+  `pnpm codegen`.
+- **2D is planar and orthographic.** 2D shapes are `dimension: 2` objects in the
+  XY plane at `z = 0`. `SET_VIEW_MODE` (or “switch to 2D”) is an undoable scene
+  command; the viewport swaps to an orthographic camera at `z = 5000` looking
+  down Z, locks orbit while keeping pan/zoom, and constrains object drags to XY
+  with 10 mm grid snapping. Selecting one object shows a derived annotation
+  with bounds, perimeter/area (or boundary length/volume) and a corner angle.
+- **Parametric editor and duplication.** `SET_RESOLUTION` stores optional
+  per-object `{ uSegments, vSegments }` (2–512 / 1–256), with grammar counts
+  (“set resolution to 32”) and high/medium/low presets; sliders in the
+  properties panel dispatch the same commands. Baked free meshes reject
+  resolution edits until the bake is undone. `DUPLICATE_OBJECT` deep-copies
+  parameters, resolution, baked mesh, appearance and rotation/scale with a
+  unique name (`"<name> copy"`, `" copy 2"`, …), an optional explicit name and
+  an optional offset (“duplicate the cube 5 cm right”).
+- **Cross-sections are inspection overlays.** `SET_SECTION_PLANE` stores
+  optional `{ enabled, axis, offset }` in millimetres (partial updates keep
+  omitted fields; default `{ enabled: true, axis: "x", offset: 0 }`). Pure
+  `sectionSegments` intersects the mesh with the axis-aligned plane and the
+  renderer draws deduplicated segments as overlay lines, controlled from the
+  viewport strip or phrases such as “show cross-section along x at 10 mm” and
+  “hide the cross-section”. It does not clip, cap or alter exported geometry.
+- **Measurements come from topology.** `measureMesh` derives vertex, edge,
+  face, triangle and boundary counts, Euler characteristic, surface area, volume
+  (`null` for open surfaces), unique edge length, boundary length and bounds.
+  `MEASURE` returns a read-only explanation (no history entry, no document
+  change) for phrases such as “measure the rectangle”, “what is the area of the
+  rectangle”, “how many edges does the cube have” or “how big is the sphere”.
+  The properties panel shows the same topology metrics with unit-aware
+  formatting (mm/cm/m, mm²/cm²/m², mm³/cm³/L/m³).
+- **Curves stay edge-only.** `parabola` and `hyperbola` generate sampled
+  polylines clipped by their explicit positive `domain`, with empty triangle
+  indices and null volume. The renderer draws them from feature edges even when
+  triangle/edge overlays are off.
+
 ## Data and privacy
 
 - User data lives in `%LOCALAPPDATA%\Jervis\`:
@@ -498,6 +551,9 @@ jervis/
 - [`docs/adr/0008-phase-8-ai-gemini.md`](docs/adr/0008-phase-8-ai-gemini.md)
   — local-first Gemini fallback, structured-output validation, resilience,
   Credential Manager keys, local audit and offline KaTeX explanations.
+- [`docs/adr/0009-phase-9-library.md`](docs/adr/0009-phase-9-library.md) — the
+  25-shape catalog, planar 2D mode, curve topology, resolution editing,
+  duplication, section overlays and topology measurements.
 - [`docs/verification-phase1.md`](docs/verification-phase1.md) — what was run
   to prove phase 1 works, including the native desktop shell.
 - [`docs/verification-phase2.md`](docs/verification-phase2.md) — phase 2
@@ -514,13 +570,16 @@ jervis/
   acceptance, fixture transcripts, privacy checks and packaged overlay evidence.
 - [`docs/verification-phase8.md`](docs/verification-phase8.md) — phase 8 online
   fallback, mock Gemini request shape, resilience, audit and math acceptance.
+- [`docs/verification-phase9.md`](docs/verification-phase9.md) — phase 9 shape
+  catalog, measurements, sections, 2D mode, resolution/duplication and offline
+  acceptance, with documented scope limits.
 - [`docs/adr/template.md`](docs/adr/template.md) — template for future
   decisions.
 
-## Next slice: phase 9
+## Next slice: phase 10
 
-Library growth: 2D shapes, polyhedra, a parametric editor, cross-sections and
-measurements. The local grammar, Action Engine, registry and online fallback
-already share one vocabulary, so new shapes and operations extend that path
-rather than adding a second command system. [`docs/architecture-v1.1.md`](docs/architecture-v1.1.md)
-is the reference for the phase boundaries.
+Hardening and optimisation: meet the architecture budgets, tune performance and
+ship the installer verified on a clean machine. [`docs/architecture-v1.1.md`](docs/architecture-v1.1.md)
+remains the reference for phase boundaries. Live Gemini quality, physical
+voice/gesture hardware and the packaged installer remain the explicit limits
+recorded in the phase 7–9 verification records.

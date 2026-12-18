@@ -29,6 +29,8 @@
     "test:phase7:packaged": "node tools/verify-phase7-packaged.mjs",
     "test:phase8": "vitest run packages/commands/src/grammar.test.ts packages/commands/src/engine.test.ts apps/desktop/src/lib/aiRouter.test.ts apps/desktop/src/lib/sceneSummary.test.ts apps/desktop/src/lib/math.test.ts apps/desktop/src/state/useSceneStore.test.ts apps/desktop/src/state/useCoreStore.test.ts apps/desktop/src/state/useVoiceStore.test.ts --reporter=verbose && go -C core test -buildvcs=false ./internal/ai ./internal/ipc ./internal/schema ./internal/settings ./internal/secrets ./internal/storage",
     "test:phase8:acceptance": "node tools/verify-phase8.mjs",
+    "test:phase9": "vitest run packages/geometry/src/generators.test.ts packages/geometry/src/measurement.test.ts packages/geometry/src/section.test.ts packages/commands/src/grammar.test.ts packages/commands/src/engine.test.ts packages/commands/src/phase9.acceptance.test.ts packages/renderer/src/build.test.ts apps/desktop/src/state/useSceneStore.test.ts --reporter=verbose && go -C core test -buildvcs=false ./internal/ai ./internal/schema ./internal/ipc",
+    "test:phase9:acceptance": "vitest run packages/commands/src/phase9.acceptance.test.ts --reporter=verbose",
     "models": "node tools/download-models.mjs",
     "models:voice": "node tools/download-models.mjs --voice"
   },

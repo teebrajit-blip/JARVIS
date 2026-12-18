@@ -1,7 +1,10 @@
 // The imperative Three.js viewport. React mounts it; it reads SceneDocument
 // snapshots, never the store. Input (a click) is reported back as a callback
 // so the UI can route selection through the store like any other command.
+import { objectMesh, type IndexedMesh } from "@jervis/geometry";
 import type { SceneDocument } from "@jervis/scene";
+
+type SectionState = NonNullable<SceneDocument["section"]>;
 import {
   ACESFilmicToneMapping,
   AmbientLight,
@@ -15,6 +18,7 @@ import {
   HemisphereLight,
   Mesh,
   MeshBasicMaterial,
+  OrthographicCamera,
   PerspectiveCamera,
   Quaternion,
   Raycaster,
@@ -30,9 +34,11 @@ import { GLTFExporter } from "three/examples/jsm/exporters/GLTFExporter.js";
 
 import {
   buildObjectView,
+  buildSectionOverlay,
   disposeObjectView,
   setLineResolution,
   type ObjectView,
+  type SectionOverlay,
 } from "./build";
 import {
   intersectCameraFacingPlane,
@@ -151,6 +157,10 @@ export interface SceneView {
 
 const DEFAULT_CAMERA = new Vector3(160, 130, 190);
 const DEFAULT_TARGET = new Vector3(0, 0, 0);
+const ORTHO_DEFAULT_HALF_HEIGHT = 500;
+const ORTHO_CAMERA_Z = 5_000;
+
+type ActiveCamera = PerspectiveCamera | OrthographicCamera;
 
 export function createSceneView(options: SceneViewOptions): SceneView {
   return new ThreeSceneView(options);
@@ -160,9 +170,22 @@ class ThreeSceneView implements SceneView {
   private readonly canvas: HTMLCanvasElement;
   private readonly renderer: WebGLRenderer;
   private readonly scene = new Scene();
-  private readonly camera = new PerspectiveCamera(45, 1, 1, 20_000);
-  private readonly controls: OrbitControls;
+  private readonly perspectiveCamera = new PerspectiveCamera(45, 1, 1, 20_000);
+  private readonly orthographicCamera = new OrthographicCamera(
+    -ORTHO_DEFAULT_HALF_HEIGHT,
+    ORTHO_DEFAULT_HALF_HEIGHT,
+    ORTHO_DEFAULT_HALF_HEIGHT,
+    -ORTHO_DEFAULT_HALF_HEIGHT,
+    0.1,
+    20_000,
+  );
+  private camera: ActiveCamera = this.perspectiveCamera;
+  private cameraMode: "2d" | "3d" = "3d";
+  private orthoHalfHeight = ORTHO_DEFAULT_HALF_HEIGHT;
+  private controls: OrbitControls;
   private readonly root = new Group();
+  private readonly sectionGroup = new Group();
+  private readonly sectionOverlays: SectionOverlay[] = [];
   private readonly raycaster = new Raycaster();
   private readonly views = new Map<string, ObjectView>();
   private readonly highlight: Mesh<SphereGeometry, MeshBasicMaterial>;
@@ -205,6 +228,8 @@ class ThreeSceneView implements SceneView {
     this.scene.background = new Color(PALETTE.background);
     this.scene.fog = new Fog(PALETTE.background, 1600, 5200);
     this.scene.add(this.root);
+    this.sectionGroup.name = "Jervis sections";
+    this.scene.add(this.sectionGroup);
     this.addHelpers();
     this.addLights();
 
@@ -223,19 +248,11 @@ class ThreeSceneView implements SceneView {
     this.highlight.visible = false;
     this.scene.add(this.highlight);
 
-    this.camera.position.copy(DEFAULT_CAMERA);
-    this.camera.lookAt(DEFAULT_TARGET);
-
-    this.controls = new OrbitControls(this.camera, this.canvas);
-    this.controls.enableDamping = true;
-    this.controls.dampingFactor = 0.08;
-    this.controls.rotateSpeed = 0.85;
-    this.controls.zoomSpeed = 0.9;
-    this.controls.panSpeed = 0.7;
-    this.controls.minDistance = 10;
-    this.controls.maxDistance = 8_000;
-    this.controls.target.copy(DEFAULT_TARGET);
-    this.controls.update();
+    this.perspectiveCamera.position.copy(DEFAULT_CAMERA);
+    this.perspectiveCamera.lookAt(DEFAULT_TARGET);
+    this.camera = this.perspectiveCamera;
+    this.controls = this.createControls(this.perspectiveCamera, DEFAULT_TARGET, false);
+    this.applyOrthoFrustum();
 
     this.animateFrame = (time: number) => {
       this.frameHandle = null;
@@ -262,7 +279,9 @@ class ThreeSceneView implements SceneView {
   }
 
   setDocument(document: SceneDocument, selection: readonly string[]): void {
+    this.setCameraMode(document.viewMode === "2d" ? "2d" : "3d");
     this.clearObjects();
+    this.clearSections();
     const selected = new Set(selection);
     for (const object of document.objects) {
       const view = buildObjectView(object, selected.has(object.id));
@@ -272,6 +291,7 @@ class ThreeSceneView implements SceneView {
     }
     this.applyRenderOrder();
     this.updateHighlight();
+    if (document.section?.enabled) this.buildSection(document.section);
     this.invalidate();
   }
 
@@ -291,25 +311,52 @@ class ThreeSceneView implements SceneView {
     const center = box.getCenter(new Vector3());
     const size = box.getSize(new Vector3());
     const largest = Math.max(size.x, size.y, size.z, 1);
-    const fov = (this.camera.fov * Math.PI) / 180;
+
+    if (this.cameraMode === "2d") {
+      const aspect = Math.max(this.width / Math.max(this.height, 1), 0.2);
+      this.orthoHalfHeight =
+        Math.max(size.y / 2, size.x / (2 * aspect), 10) * 1.6;
+      this.orthographicCamera.zoom = 1;
+      this.orthographicCamera.position.set(center.x, center.y, ORTHO_CAMERA_Z);
+      this.orthographicCamera.lookAt(center.x, center.y, center.z);
+      this.applyOrthoFrustum(aspect);
+      this.controls.target.set(center.x, center.y, center.z);
+      this.controls.update();
+      this.invalidate();
+      return;
+    }
+
+    const camera = this.perspectiveCamera;
+    const fov = (camera.fov * Math.PI) / 180;
     const fitHeight = largest / (2 * Math.tan(fov / 2));
-    const fitWidth = fitHeight / Math.max(this.camera.aspect, 0.2);
+    const fitWidth = fitHeight / Math.max(camera.aspect, 0.2);
     const distance = Math.max(fitHeight, fitWidth) * 1.7 + largest * 0.3;
 
-    this.camera.position
+    camera.position
       .copy(center)
       .addScaledVector(new Vector3(1, 0.78, 1).normalize(), distance);
     this.controls.target.copy(center);
-    this.camera.lookAt(center);
-    this.camera.updateProjectionMatrix();
+    camera.lookAt(center);
+    camera.updateProjectionMatrix();
     this.controls.update();
     this.invalidate();
   }
 
   resetView(): void {
-    this.camera.position.copy(DEFAULT_CAMERA);
+    if (this.cameraMode === "2d") {
+      this.orthoHalfHeight = ORTHO_DEFAULT_HALF_HEIGHT;
+      this.orthographicCamera.zoom = 1;
+      this.orthographicCamera.position.set(0, 0, ORTHO_CAMERA_Z);
+      this.orthographicCamera.lookAt(0, 0, 0);
+      this.applyOrthoFrustum();
+      this.controls.target.copy(DEFAULT_TARGET);
+      this.controls.update();
+      this.invalidate();
+      return;
+    }
+    this.perspectiveCamera.position.copy(DEFAULT_CAMERA);
     this.controls.target.copy(DEFAULT_TARGET);
-    this.camera.lookAt(DEFAULT_TARGET);
+    this.perspectiveCamera.lookAt(DEFAULT_TARGET);
     this.controls.update();
     this.invalidate();
   }
@@ -473,6 +520,7 @@ class ThreeSceneView implements SceneView {
   }
 
   orbitBy(deltaX: number, deltaY: number): void {
+    if (this.cameraMode !== "3d") return;
     if (!Number.isFinite(deltaX) || !Number.isFinite(deltaY)) return;
     this.camera.updateMatrixWorld(true);
     orbitCameraAround(this.camera, this.controls.target, deltaX, deltaY);
@@ -482,6 +530,17 @@ class ThreeSceneView implements SceneView {
 
   zoomBy(factor: number): void {
     if (!Number.isFinite(factor) || factor <= 0) return;
+    if (this.cameraMode === "2d") {
+      // Orthographic dolly adjusts zoom instead of camera distance.
+      this.orthographicCamera.zoom = Math.min(
+        200,
+        Math.max(0.02, this.orthographicCamera.zoom / factor),
+      );
+      this.orthographicCamera.updateProjectionMatrix();
+      this.controls.update();
+      this.invalidate();
+      return;
+    }
     zoomCameraAround(
       this.camera,
       this.controls.target,
@@ -533,7 +592,17 @@ class ThreeSceneView implements SceneView {
     const transparent = options.transparent ?? false;
 
     const previousPixelRatio = this.renderer.getPixelRatio();
-    const previousAspect = this.camera.aspect;
+    const activeCamera = this.camera;
+    const perspective = activeCamera instanceof PerspectiveCamera;
+    const previousAspect = perspective ? activeCamera.aspect : 0;
+    const previousOrtho = perspective
+      ? null
+      : {
+          left: activeCamera.left,
+          right: activeCamera.right,
+          top: activeCamera.top,
+          bottom: activeCamera.bottom,
+        };
     const previousClear = this.renderer.getClearColor(new Color());
     const previousClearAlpha = this.renderer.getClearAlpha();
     const previousBackground = this.scene.background;
@@ -541,8 +610,18 @@ class ThreeSceneView implements SceneView {
     try {
       this.renderer.setPixelRatio(1);
       this.renderer.setSize(width, height, false);
-      this.camera.aspect = width / height;
-      this.camera.updateProjectionMatrix();
+      const aspect = width / height;
+      if (perspective) {
+        activeCamera.aspect = aspect;
+        activeCamera.updateProjectionMatrix();
+      } else {
+        const halfWidth = this.orthoHalfHeight * aspect;
+        activeCamera.left = -halfWidth;
+        activeCamera.right = halfWidth;
+        activeCamera.top = this.orthoHalfHeight;
+        activeCamera.bottom = -this.orthoHalfHeight;
+        activeCamera.updateProjectionMatrix();
+      }
       for (const view of this.views.values()) setLineResolution(view, width, height);
 
       if (transparent) {
@@ -559,8 +638,16 @@ class ThreeSceneView implements SceneView {
     } finally {
       this.renderer.setPixelRatio(previousPixelRatio);
       this.renderer.setSize(this.width, this.height, false);
-      this.camera.aspect = previousAspect;
-      this.camera.updateProjectionMatrix();
+      if (perspective) {
+        activeCamera.aspect = previousAspect;
+        activeCamera.updateProjectionMatrix();
+      } else if (previousOrtho) {
+        activeCamera.left = previousOrtho.left;
+        activeCamera.right = previousOrtho.right;
+        activeCamera.top = previousOrtho.top;
+        activeCamera.bottom = previousOrtho.bottom;
+        activeCamera.updateProjectionMatrix();
+      }
       this.scene.background = previousBackground;
       this.renderer.setClearColor(previousClear, previousClearAlpha);
       for (const view of this.views.values()) {
@@ -605,9 +692,11 @@ class ThreeSceneView implements SceneView {
     if (this.frameHandle !== null) cancelAnimationFrame(this.frameHandle);
     this.frameHandle = null;
     this.controls.removeEventListener("change", this.scheduleFrame);
+    this.controls.dispose();
     this.observer.disconnect();
     for (const dispose of this.disposers) dispose();
     this.clearObjects();
+    this.clearSections();
     this.scene.traverse((object) => {
       const mesh = object as unknown as {
         geometry?: { dispose?: () => void };
@@ -658,10 +747,120 @@ class ThreeSceneView implements SceneView {
     this.width = width;
     this.height = height;
     this.renderer.setSize(width, height, false);
-    this.camera.aspect = width / height;
-    this.camera.updateProjectionMatrix();
+    const aspect = width / height;
+    this.perspectiveCamera.aspect = aspect;
+    this.perspectiveCamera.updateProjectionMatrix();
+    this.applyOrthoFrustum(aspect);
     for (const view of this.views.values()) this.applyResolution(view);
+    for (const overlay of this.sectionOverlays) {
+      overlay.setResolution(this.width, this.height);
+    }
     this.invalidate();
+  }
+
+  private createControls(
+    camera: ActiveCamera,
+    target: Vector3,
+    lockedToPlane: boolean,
+  ): OrbitControls {
+    const controls = new OrbitControls(camera, this.canvas);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.08;
+    controls.rotateSpeed = 0.85;
+    controls.zoomSpeed = 0.9;
+    controls.panSpeed = 0.7;
+    controls.minDistance = 10;
+    controls.maxDistance = 8_000;
+    controls.target.copy(target);
+    if (lockedToPlane) {
+      controls.enableRotate = false;
+      controls.screenSpacePanning = true;
+      controls.minZoom = 0.05;
+      controls.maxZoom = 200;
+    }
+    controls.addEventListener("change", this.scheduleFrame);
+    controls.update();
+    return controls;
+  }
+
+  private setCameraMode(mode: "2d" | "3d"): void {
+    if (this.cameraMode === mode) return;
+    const target = this.controls.target.clone();
+    this.controls.removeEventListener("change", this.scheduleFrame);
+    this.controls.dispose();
+    this.cameraMode = mode;
+    if (mode === "2d") {
+      this.camera = this.orthographicCamera;
+      const planeTarget = new Vector3(target.x, target.y, 0);
+      this.orthoHalfHeight = ORTHO_DEFAULT_HALF_HEIGHT;
+      this.orthographicCamera.zoom = 1;
+      this.orthographicCamera.position.set(
+        planeTarget.x,
+        planeTarget.y,
+        ORTHO_CAMERA_Z,
+      );
+      this.orthographicCamera.lookAt(planeTarget);
+      this.applyOrthoFrustum();
+      this.controls = this.createControls(this.orthographicCamera, planeTarget, true);
+    } else {
+      this.camera = this.perspectiveCamera;
+      this.controls = this.createControls(this.perspectiveCamera, target, false);
+      this.perspectiveCamera.lookAt(target);
+    }
+  }
+
+  private applyOrthoFrustum(aspect = this.width / Math.max(this.height, 1)): void {
+    const camera = this.orthographicCamera;
+    const halfHeight = this.orthoHalfHeight;
+    const halfWidth = halfHeight * Math.max(aspect, 0.01);
+    camera.left = -halfWidth;
+    camera.right = halfWidth;
+    camera.top = halfHeight;
+    camera.bottom = -halfHeight;
+    camera.updateProjectionMatrix();
+  }
+
+  private buildSection(section: SectionState): void {
+    this.clearSections();
+    this.root.updateMatrixWorld(true);
+    const point = new Vector3();
+    for (const view of this.views.values()) {
+      const mesh = objectMesh(view.object);
+      const positions = new Float32Array(mesh.positions.length);
+      for (let index = 0; index < mesh.positions.length; index += 3) {
+        point
+          .set(
+            mesh.positions[index],
+            mesh.positions[index + 1],
+            mesh.positions[index + 2],
+          )
+          .applyMatrix4(view.group.matrixWorld);
+        positions[index] = point.x;
+        positions[index + 1] = point.y;
+        positions[index + 2] = point.z;
+      }
+      const worldMesh: IndexedMesh = {
+        positions,
+        indices: mesh.indices,
+        edges: mesh.edges,
+        featureEdges: mesh.featureEdges,
+        polyFaces: mesh.polyFaces,
+      };
+      const overlay = buildSectionOverlay(worldMesh, section);
+      if (!overlay) continue;
+      overlay.setResolution(this.width, this.height);
+      this.sectionOverlays.push(overlay);
+      this.sectionGroup.add(overlay.object);
+    }
+  }
+
+  private clearSections(): void {
+    for (const overlay of this.sectionOverlays) {
+      overlay.object.removeFromParent();
+      overlay.dispose();
+    }
+    this.sectionOverlays.length = 0;
+    this.sectionGroup.clear();
   }
 
   private applyResolution(view: ObjectView): void {

@@ -279,6 +279,21 @@ describe("useSceneStore", () => {
     }
   });
 
+  it("stores measurement explanations without touching history", async () => {
+    useSceneStore.getState().run("create a cube");
+    const depth = useSceneStore.getState().undoDepth;
+
+    const outcome = await useSceneStore.getState().runCommand("what is the volume of the cube");
+    expect(outcome.ok).toBe(true);
+    expect(useSceneStore.getState().undoDepth).toBe(depth);
+    expect(useSceneStore.getState().document.objects).toHaveLength(1);
+    expect(useSceneStore.getState().explanation).toMatchObject({
+      kind: "measure",
+      target: "Cube",
+    });
+    expect(useSceneStore.getState().explanation?.text).toContain("125.0 cm³");
+  });
+
   it("stores and clears offline math explanations without touching history", async () => {
     useSceneStore.getState().run("create a cube");
     const depth = useSceneStore.getState().undoDepth;

@@ -21,6 +21,15 @@ export type InputKind =
 
 export type Vec3 = [number, number, number];
 
+/** 2D tools snap positions to a 10 mm grid, matching the viewport grid. */
+export const GRID_SNAP_MM = 10;
+
+/** Round a millimetre coordinate to the nearest grid multiple. */
+export function snapToGrid(value: number, step = GRID_SNAP_MM): number {
+  if (!Number.isFinite(value) || !Number.isFinite(step) || step <= 0) return value;
+  return Math.round(value / step) * step;
+}
+
 export interface Ray {
   origin: Vec3;
   direction: Vec3;

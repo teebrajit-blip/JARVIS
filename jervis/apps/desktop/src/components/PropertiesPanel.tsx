@@ -1,5 +1,14 @@
-import { formatLength } from "@jervis/commands";
-import { hasDiagonals, objectType, type ParamSpec } from "@jervis/geometry";
+import {
+  angleDegrees,
+  formatArea,
+  formatLength,
+  formatVolume,
+  hasDiagonals,
+  objectMeasurement,
+  objectMesh,
+  objectType,
+  type ParamSpec,
+} from "@jervis/geometry";
 import { createId, type SceneObject } from "@jervis/scene";
 import type { AppearancePatch, Vec3 } from "@jervis/schemas";
 import { useEffect, useRef, useState } from "react";
@@ -265,9 +274,28 @@ function OpacitySlider({ object }: { object: SceneObject }) {
   );
 }
 
+function pointAt(mesh: ReturnType<typeof objectMesh>, index: number): [number, number, number] {
+  return [mesh.positions[index * 3], mesh.positions[index * 3 + 1], mesh.positions[index * 3 + 2]];
+}
+
+function cornerAngleFor(object: SceneObject): number | null {
+  const spec = objectType(object.type);
+  if (!spec || spec.dimension !== 2) return null;
+  const mesh = objectMesh(object);
+  const face = mesh.polyFaces[0];
+  if (!face || face.length < 3) return null;
+  return angleDegrees(
+    pointAt(mesh, face[face.length - 1]),
+    pointAt(mesh, face[0]),
+    pointAt(mesh, face[1]),
+  );
+}
+
 function Editor({ object }: { object: SceneObject }) {
   const dispatch = useSceneStore((state) => state.dispatch);
   const spec = objectType(object.type);
+  const measurement = spec ? objectMeasurement(object) : null;
+  const cornerAngle = cornerAngleFor(object);
 
   const setTransform = (patch: Partial<Record<"position" | "rotation" | "scale", Vec3>>, label: string) => {
     dispatch([{ type: "TRANSFORM", target: object.id, transform: patch }], {
@@ -297,6 +325,41 @@ function Editor({ object }: { object: SceneObject }) {
           <span className="rounded border border-line px-1.5 py-0.5 text-[10px] uppercase tracking-wider text-dim">
             {object.id.slice(-4)}
           </span>
+        </div>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() =>
+              dispatch([{ type: "DUPLICATE_OBJECT", target: object.id }], {
+                source: "mouse",
+                label: `Duplicate ${object.name}`,
+              })
+            }
+            className="rounded-lg border border-line-2 px-2.5 py-1 text-[11px] font-medium text-muted transition hover:text-ink"
+          >
+            Duplicate
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              dispatch([{ type: "MEASURE", target: object.id }], { source: "mouse" })
+            }
+            className="rounded-lg border border-line-2 px-2.5 py-1 text-[11px] font-medium text-muted transition hover:text-ink"
+          >
+            Measure
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              dispatch([{ type: "DELETE_OBJECT", target: object.id }], {
+                source: "mouse",
+                label: `Delete ${object.name}`,
+              })
+            }
+            className="rounded-lg border border-line-2 px-2.5 py-1 text-[11px] font-medium text-muted transition hover:text-bad"
+          >
+            Delete
+          </button>
         </div>
       </div>
 
@@ -353,6 +416,42 @@ function Editor({ object }: { object: SceneObject }) {
         />
       </Section>
 
+      <Section title="Measurement">
+        {measurement ? (
+          <dl className="grid grid-cols-2 gap-x-3 gap-y-1.5 text-[11px]">
+            <Metric label="Vertices" value={String(measurement.vertices)} />
+            <Metric label="Edges" value={String(measurement.edges)} />
+            <Metric label="Triangles" value={String(measurement.triangles)} />
+            <Metric label="Polygon faces" value={String(measurement.faces)} />
+            <Metric
+              label="Bounds"
+              value={measurement.bounds.size.map((value) => formatLength(value)).join(" × ")}
+            />
+            <Metric label="Surface area" value={formatArea(measurement.surfaceArea)} />
+            <Metric
+              label="Volume"
+              value={
+                measurement.volume === null
+                  ? "open surface"
+                  : formatVolume(measurement.volume)
+              }
+            />
+            <Metric label="Edge length" value={formatLength(measurement.totalEdgeLength)} />
+            {measurement.boundaryEdges > 0 && (
+              <Metric
+                label={spec?.dimension === 2 ? "Perimeter" : "Boundary length"}
+                value={formatLength(measurement.boundaryLength)}
+              />
+            )}
+            {cornerAngle !== null && (
+              <Metric label="Corner angle" value={`${cornerAngle.toFixed(1)}°`} />
+            )}
+          </dl>
+        ) : (
+          <p className="text-xs text-dim">No measurement is available for an unknown type.</p>
+        )}
+      </Section>
+
       <Section title="Parameters">
         {object.mesh ? (
           <div
@@ -384,6 +483,58 @@ function Editor({ object }: { object: SceneObject }) {
                 }
               />
             ))}
+            {spec && (
+              <div className="border-t border-line pt-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] text-dim">Resolution</span>
+                  <span className="text-[10px] text-dim">segments</span>
+                </div>
+                <div className="mt-2 grid grid-cols-2 gap-2">
+                  <NumberField
+                    label="U segments"
+                    value={object.resolution?.uSegments ?? spec.tessellation.uSegments}
+                    min={2}
+                    max={512}
+                    step={1}
+                    onCommit={(value) =>
+                      dispatch(
+                        [
+                          {
+                            type: "SET_RESOLUTION",
+                            target: object.id,
+                            resolution: { uSegments: Math.round(value) },
+                          },
+                        ],
+                        { source: "mouse", label: `Set ${object.name} resolution` },
+                      )
+                    }
+                  />
+                  <NumberField
+                    label="V segments"
+                    value={object.resolution?.vSegments ?? spec.tessellation.vSegments}
+                    min={1}
+                    max={256}
+                    step={1}
+                    onCommit={(value) =>
+                      dispatch(
+                        [
+                          {
+                            type: "SET_RESOLUTION",
+                            target: object.id,
+                            resolution: { vSegments: Math.round(value) },
+                          },
+                        ],
+                        { source: "mouse", label: `Set ${object.name} resolution` },
+                      )
+                    }
+                  />
+                </div>
+                <p className="mt-2 text-[11px] leading-relaxed text-dim">
+                  Tessellation counts are saved per object. Generators that do not use a
+                  direction ignore that count.
+                </p>
+              </div>
+            )}
             {spec && (
               <p className="text-[11px] leading-relaxed text-dim">
                 Editing vertices converts this to a free mesh; parameters will no longer apply.
@@ -431,28 +582,27 @@ function Editor({ object }: { object: SceneObject }) {
         )}
       </Section>
 
-      <Section title="Geometry">
-        <dl className="grid grid-cols-2 gap-x-3 gap-y-1.5 text-[11px]">
-          {object.mesh && (
-            <>
-              <div className="flex items-center justify-between gap-2">
-                <dt className="truncate text-dim">Mesh vertices</dt>
-                <dd className="font-mono text-muted">{object.mesh.positions.length / 3}</dd>
+      {Object.keys(object.params).length > 0 && (
+        <Section title="Stored parameters">
+          <dl className="grid grid-cols-2 gap-x-3 gap-y-1.5 text-[11px]">
+            {Object.entries(object.params).map(([key, value]) => (
+              <div key={key} className="flex items-center justify-between gap-2">
+                <dt className="truncate text-dim">{paramLabel(key)}</dt>
+                <dd className="font-mono text-muted">{formatLength(value.value)}</dd>
               </div>
-              <div className="flex items-center justify-between gap-2">
-                <dt className="truncate text-dim">Triangles</dt>
-                <dd className="font-mono text-muted">{object.mesh.indices.length / 3}</dd>
-              </div>
-            </>
-          )}
-          {Object.entries(object.params).map(([key, value]) => (
-            <div key={key} className="flex items-center justify-between gap-2">
-              <dt className="truncate text-dim">{paramLabel(key)}</dt>
-              <dd className="font-mono text-muted">{formatLength(value.value)}</dd>
-            </div>
-          ))}
-        </dl>
-      </Section>
+            ))}
+          </dl>
+        </Section>
+      )}
+    </div>
+  );
+}
+
+function Metric({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="flex items-center justify-between gap-2">
+      <dt className="truncate text-dim">{label}</dt>
+      <dd className="truncate text-right font-mono text-muted">{value}</dd>
     </div>
   );
 }

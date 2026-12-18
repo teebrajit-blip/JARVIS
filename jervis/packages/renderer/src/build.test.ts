@@ -1,9 +1,9 @@
-import { defaultParams, OBJECT_TYPES } from "@jervis/geometry";
+import { defaultParams, OBJECT_TYPES, objectMesh } from "@jervis/geometry";
 import { DEFAULT_APPEARANCE, IDENTITY_TRANSFORM, type SceneObject } from "@jervis/scene";
 import { DoubleSide, FrontSide, MeshBasicMaterial, MeshStandardMaterial } from "three";
 import { describe, expect, it } from "vitest";
 
-import { buildObjectView, disposeObjectView } from "./build";
+import { buildObjectView, buildSectionOverlay, disposeObjectView } from "./build";
 
 function makeObject(
   type: keyof typeof OBJECT_TYPES,
@@ -86,6 +86,31 @@ describe("buildObjectView", () => {
     expect(view.edges).toBeUndefined();
     expect(view.diagonals).toBeUndefined();
     expect(view.vertices).toBeUndefined();
+  });
+
+  it("draws triangle-less curves through their feature edges even with edges hidden", () => {
+    const view = buildObjectView(makeObject("parabola", { showEdges: false }), false);
+    expect(view.surface.geometry.getIndex()?.count ?? 0).toBe(0);
+    expect(view.edges).toBeDefined();
+    expect(view.edges!.geometry.getAttribute("instanceStart").count).toBeGreaterThan(0);
+    expect(view.lineMaterials).toHaveLength(1);
+  });
+
+  it("wraps cross-section segments in a disposable overlay", () => {
+    const cube = makeObject("cube");
+    const mesh = objectMesh(cube);
+    const overlay = buildSectionOverlay(mesh, { enabled: true, axis: "x", offset: 0 });
+    expect(overlay).not.toBeNull();
+    expect(overlay!.object.geometry.getAttribute("instanceStart").count).toBeGreaterThan(0);
+    overlay!.setResolution(800, 600);
+    overlay!.dispose();
+
+    expect(
+      buildSectionOverlay(mesh, { enabled: false, axis: "x", offset: 0 }),
+    ).toBeNull();
+    expect(
+      buildSectionOverlay(mesh, { enabled: true, axis: "x", offset: 500 }),
+    ).toBeNull();
   });
 
   it("disposes resources and detaches the group", () => {

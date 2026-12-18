@@ -10,6 +10,7 @@ export const PALETTE = {
   vertex: 0xdbe4ff,
   vertexSelected: 0xffffff,
   diagonal: 0xfbbf24,
+  section: 0xff8a5c,
   gridMajor: 0x2a3348,
   gridMinor: 0x161d2b,
   axisX: 0x8a5a5a,
