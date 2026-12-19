@@ -6,4 +6,6 @@
 export * from "./build";
 export * from "./gesture";
 export * from "./palette";
+export * from "./quality";
+export * from "./sync";
 export * from "./view";

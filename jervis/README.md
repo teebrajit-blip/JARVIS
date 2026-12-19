@@ -6,16 +6,17 @@ A local-first desktop creation workspace driven by voice, gestures and typed
 commands. This repository implements the v1.1 architecture: a thin Tauri (Rust)
 shell, a React/TypeScript frontend, and a Go core sidecar.
 
-> **Phase 9 status.** All ten first-milestone steps still work, phase 8 keeps
-> optional Gemini fallback and offline KaTeX explanations, and phase 9 adds the
-> 25-shape v1.0 library: 11 planar 2D shapes (`triangle`, `square`, `rectangle`,
-> `pentagon`, `hexagon`, `octagon`, `circle`, `ellipse`, `star`, `parabola`,
-> `hyperbola`) and 14 3D types including Platonic solids, prisms/pyramids, a
-> Klein bottle and a helicoid. It also adds an undoable 2D mode with a locked
-> orthographic camera and XY grid snapping, per-object resolution editing,
-> duplication, axis-aligned cross-sections and topology-derived measurements.
-> Everything runs offline with no network, no key and no AI module; online AI is
-> off by default and API keys live only in Windows Credential Manager.
+> **Phase 10 status.** All ten first-milestone steps still work, with the 25-shape
+> library from phase 9 and optional Gemini fallback from phase 8. Phase 10 adds
+> incremental renderer sync, an adaptive/manual quality selector, rotated
+> structured logs, a stricter CSP and minimal Tauri capabilities, plus the
+> phase 10 offline test matrix: malformed AI-output tables, history property
+> tests, a multi-source interaction stream model, headless geometry snapshots,
+> a local latency benchmark and an offline real-core acceptance script. Hardware
+> budgets (60 fps, camera/voice latency, tray CPU/memory) and clean-machine MSI
+> installation remain documented verification limits; all local/offline features
+> work without a network, key or AI module. Online AI is off by default and API
+> keys live only in Windows Credential Manager.
 
 ---
 
@@ -208,6 +209,8 @@ jervis/
 | `pnpm test:phase8:acceptance` | Real core + mock Gemini: credential round-trip, opt-in, structured output, retry, breaker, audit and key-leak checks |
 | `pnpm test:phase9` | Geometry for all 25 shapes, measurements, sections, grammar/engine, renderer overlays, read-only store paths and Go schema/AI/IPC |
 | `pnpm test:phase9:acceptance` | Offline schema-validated catalog: all 25 shapes, 2D mode, sections, resolution, duplication and measurement undo/redo |
+| `pnpm test:phase10` | Malformed AI/envelope tables, history property tests, renderer sync/quality/snapshots, multi-source streams, hardening checks, latency benchmark and Go logging/IPC/AI/schema suites |
+| `pnpm test:phase10:acceptance` | Real core offline: cold start, token socket rejection, authenticated ping latency and rotated JSONL logs without the launch token |
 | `pnpm models` | Download the optional MediaPipe Hand Landmarker model |
 | `pnpm models:voice` | Download the optional Vosk model and native runtime for live voice |
 | `pnpm test` | All Vitest tests + Go tests |
@@ -514,6 +517,40 @@ jervis/
   indices and null volume. The renderer draws them from feature edges even when
   triangle/edge overlays are off.
 
+## Hardening and optimisation (phase 10)
+
+- **Incremental renderer sync.** `packages/renderer/src/sync.ts` plans each
+  document commit as keep, transform-only (position/rotation/scale/name) or
+  rebuild (parameters, appearance, resolution, baked mesh, selection, addition),
+  plus removals. `ThreeSceneView` reuses existing geometry buffers for
+  unchanged/transformed objects and rebuilds section overlays only when geometry
+  or section state changes, so drags and small edits do not re-tessellate the
+  whole scene.
+- **Adaptive and manual quality.** `packages/renderer/src/quality.ts` averages
+  frame times over 45 frames (ignoring gaps over 200 ms) and degrades through
+  pixel ratio ×0.75 → ×0.55 → overlays off when the average exceeds 26 ms.
+  The viewport offers `Auto / High / Medium / Low`; the choice persists in local
+  storage (`jervis.quality`), and `Low` creates the renderer with MSAA off,
+  caps pixel ratio and hides overlays. Automatic tessellation reduction is
+  intentionally not performed because stored resolution drives topology,
+  measurements and exports; resolution remains a validated user command.
+- **Bounded local logs.** The Go core rotates JSONL logs by UTC day or 5 MB,
+  retains 14 days and at most 30 files, and writes whole records safely under
+  concurrency. API keys and launch tokens are never logged; transcript text is
+  logged only with the explicit `debugLogTranscripts` opt-in.
+- **Tauri and CSP hardening.** Capabilities grant only `core:default`,
+  window dragging, global shortcuts and autostart to the two app windows — no
+  wildcard filesystem, shell, HTTP or process permissions. The CSP denies
+  remote scripts, objects, framing and base-URL changes while allowing local
+  MediaPipe WASM; MediaPipe models/WASM are local files. Generated AI actions
+  remain a strict data-only union and are re-validated before the Action Engine
+  runs. A static hardening test guards these invariants.
+- **Verify locally.** `pnpm test:phase10` runs the new offline matrix, and
+  `pnpm test:phase10:acceptance` builds the real Go core and checks cold start,
+  socket token rejection, authenticated ping round-trip and token-free JSONL
+  logs offline. See `docs/verification-phase10.md` for measured numbers and the
+  hardware/clean-machine budgets that remain unverified here.
+
 ## Data and privacy
 
 - User data lives in `%LOCALAPPDATA%\Jervis\`:
@@ -554,6 +591,9 @@ jervis/
 - [`docs/adr/0009-phase-9-library.md`](docs/adr/0009-phase-9-library.md) — the
   25-shape catalog, planar 2D mode, curve topology, resolution editing,
   duplication, section overlays and topology measurements.
+- [`docs/adr/0010-phase-10-hardening.md`](docs/adr/0010-phase-10-hardening.md)
+  — incremental sync, adaptive quality and its documented departures, log
+  rotation, CSP/capability hardening and the phase 10 test matrix.
 - [`docs/verification-phase1.md`](docs/verification-phase1.md) — what was run
   to prove phase 1 works, including the native desktop shell.
 - [`docs/verification-phase2.md`](docs/verification-phase2.md) — phase 2
@@ -573,13 +613,21 @@ jervis/
 - [`docs/verification-phase9.md`](docs/verification-phase9.md) — phase 9 shape
   catalog, measurements, sections, 2D mode, resolution/duplication and offline
   acceptance, with documented scope limits.
+- [`docs/verification-phase10.md`](docs/verification-phase10.md) — phase 10
+  offline acceptance evidence, hardening checks, section 19 budget status and
+  documented hardware/clean-machine limits.
 - [`docs/adr/template.md`](docs/adr/template.md) — template for future
   decisions.
 
-## Next slice: phase 10
+## Phase 10 verification and remaining limits
 
-Hardening and optimisation: meet the architecture budgets, tune performance and
-ship the installer verified on a clean machine. [`docs/architecture-v1.1.md`](docs/architecture-v1.1.md)
-remains the reference for phase boundaries. Live Gemini quality, physical
-voice/gesture hardware and the packaged installer remain the explicit limits
-recorded in the phase 7–9 verification records.
+Phase 10 is complete for its offline/automated scope: all section 18 test
+approaches are implemented and `pnpm test`, `pnpm typecheck`, `pnpm build`,
+`pnpm test:phase10` and `pnpm test:phase10:acceptance` pass on this machine.
+Section 19 budgets that depend on target hardware (60 fps at ~100k triangles,
+hand-to-screen and wake-word/voice latency, idle tray CPU and memory),
+live Gemini/microphone/camera behaviour and clean-machine MSI installation were
+not measurable in this headless environment and are recorded as unverified
+limits in `docs/verification-phase10.md` and ADR 0010 rather than claimed as
+met. [`docs/architecture-v1.1.md`](docs/architecture-v1.1.md) remains the
+reference for phase boundaries.

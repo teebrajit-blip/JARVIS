@@ -14,7 +14,14 @@ import {
   snapToGrid,
   type PointerSample,
 } from "@jervis/interaction";
-import { createSceneView, type SceneView } from "@jervis/renderer";
+import {
+  createSceneView,
+  loadStoredQuality,
+  saveStoredQuality,
+  type QualityState,
+  type QualityTier,
+  type SceneView,
+} from "@jervis/renderer";
 import { createId, type SceneObject } from "@jervis/scene";
 import { useEffect, useRef, useState } from "react";
 
@@ -54,6 +61,14 @@ const SIMULATION_TRACES: Array<{ name: string; label: string }> = [
   { name: "fist_stop", label: "Fist stop trace" },
   { name: "two_hand", label: "Two-hand scale trace" },
 ];
+
+function browserStorage(): Storage | null {
+  try {
+    return typeof window !== "undefined" ? window.localStorage : null;
+  } catch {
+    return null;
+  }
+}
 
 function SectionControls() {
   const section = useSceneStore((state) => state.document.section);
@@ -166,6 +181,8 @@ export function Viewport() {
   const previousCount = useRef(0);
   const [failed, setFailed] = useState(false);
   const [simulationTrace, setSimulationTrace] = useState("vertex_drag");
+  const [quality, setQuality] = useState<QualityTier>(() => loadStoredQuality(browserStorage()));
+  const [qualityState, setQualityState] = useState<QualityState | null>(null);
 
   const document = useSceneStore((state) => state.document);
   const selection = useSceneStore((state) => state.selection);
@@ -186,13 +203,22 @@ export function Viewport() {
     if (!canvas || !wrapper) return;
 
     let view: SceneView;
+    const storage = browserStorage();
+    const initialQuality = loadStoredQuality(storage);
     try {
-      view = createSceneView({ canvas });
+      view = createSceneView({
+        canvas,
+        quality: initialQuality,
+        qualityStorage: storage,
+      });
     } catch (error) {
       console.error("Could not start the WebGL viewport.", error);
       setFailed(true);
       return;
     }
+    setQuality(initialQuality);
+    setQualityState(view.getQuality());
+    const unsubscribeQuality = view.subscribeQuality(setQualityState);
 
     const leases = inputLeases;
     const objectLease = (id: string) => `object:${id}` as const;
@@ -371,6 +397,7 @@ export function Viewport() {
 
     return () => {
       registerViewport(null);
+      unsubscribeQuality();
       window.removeEventListener("focus", repaint);
       window.document.removeEventListener("visibilitychange", repaintWhenVisible);
       wrapper.removeEventListener("pointerdown", onPointerDown, options);
@@ -409,6 +436,11 @@ export function Viewport() {
       source: "mouse",
       label: `Switch to ${mode.toUpperCase()} view`,
     });
+  };
+  const changeQuality = (tier: QualityTier) => {
+    setQuality(tier);
+    saveStoredQuality(browserStorage(), tier);
+    viewRef.current?.setQuality(tier);
   };
 
   const count = document.objects.length;
@@ -485,6 +517,20 @@ export function Viewport() {
             </button>
           </div>
           <SectionControls />
+          <select
+            aria-label="Render quality"
+            value={quality}
+            onChange={(event) => changeQuality(event.target.value as QualityTier)}
+            title={`Current render quality: ${qualityState?.label ?? quality}`}
+            className="rounded-lg border border-line-2 bg-void px-2 py-1.5 text-xs text-muted outline-none transition hover:text-ink"
+          >
+            <option value="auto">
+              Quality · Auto{qualityState && quality === "auto" ? ` (${qualityState.label})` : ""}
+            </option>
+            <option value="high">Quality · High</option>
+            <option value="medium">Quality · Medium</option>
+            <option value="low">Quality · Low</option>
+          </select>
           <button
             type="button"
             aria-pressed={gestureEnabled}

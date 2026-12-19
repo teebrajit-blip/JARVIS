@@ -2,7 +2,7 @@
 // snapshots, never the store. Input (a click) is reported back as a callback
 // so the UI can route selection through the store like any other command.
 import { objectMesh, type IndexedMesh } from "@jervis/geometry";
-import type { SceneDocument } from "@jervis/scene";
+import type { SceneDocument, SceneObject } from "@jervis/scene";
 
 type SectionState = NonNullable<SceneDocument["section"]>;
 import {
@@ -51,11 +51,26 @@ import {
   type VertexPick,
 } from "./gesture";
 import { PALETTE } from "./palette";
+import {
+  AdaptiveQuality,
+  loadStoredQuality,
+  normalizeQualityTier,
+  resolveQuality,
+  saveStoredQuality,
+  type QualityState,
+  type QualityStorage,
+  type QualityTier,
+} from "./quality";
+import { planSceneSync } from "./sync";
 
 export type { ScreenPoint, VertexPick } from "./gesture";
 
 export interface SceneViewOptions {
   canvas: HTMLCanvasElement;
+  /** Initial manual quality tier; persisted by the desktop shell. */
+  quality?: QualityTier;
+  /** Optional persistent storage used when `quality` is omitted/updated. */
+  qualityStorage?: QualityStorage | null;
 }
 
 /** A camera pose in millimetres. Structurally identical to the saved form. */
@@ -148,6 +163,12 @@ export interface SceneView {
   setCameraState(state: CameraState): void;
   /** Repaint even if nothing changed, e.g. when the window becomes visible. */
   requestRender(): void;
+  /** Current resolved quality (manual tier plus automatic degradation step). */
+  getQuality(): QualityState;
+  /** Override automatic quality with a fixed tier; persisted when storage is set. */
+  setQuality(tier: QualityTier): void;
+  /** Subscribe to resolved quality changes, including automatic steps. */
+  subscribeQuality(listener: (state: QualityState) => void): () => void;
   /** Render one frame at a chosen resolution and return PNG bytes. */
   exportPNG(options?: ExportImageOptions): Promise<Uint8Array>;
   /** Export the scene objects (not helpers) as binary glTF. */
@@ -188,6 +209,10 @@ class ThreeSceneView implements SceneView {
   private readonly sectionOverlays: SectionOverlay[] = [];
   private readonly raycaster = new Raycaster();
   private readonly views = new Map<string, ObjectView>();
+  private readonly selected = new Set<string>();
+  private readonly quality: AdaptiveQuality;
+  private readonly qualityStorage: QualityStorage | null;
+  private readonly qualityListeners = new Set<(state: QualityState) => void>();
   private readonly highlight: Mesh<SphereGeometry, MeshBasicMaterial>;
   private highlightTarget: { objectId: string; vertexIndex: number } | null = null;
   private readonly observer: ResizeObserver;
@@ -195,8 +220,7 @@ class ThreeSceneView implements SceneView {
   private width = 1;
   private height = 1;
   private pixelRatio = 1;
-  private frameCount = 0;
-  private frameTime = 0;
+  private sectionKey = "";
   private lastFrame = 0;
   private dirty = true;
   private frameHandle: number | null = null;
@@ -209,10 +233,18 @@ class ThreeSceneView implements SceneView {
 
   constructor(options: SceneViewOptions) {
     this.canvas = options.canvas;
+    this.qualityStorage = options.qualityStorage ?? null;
+    const devicePixelRatio = globalThis.devicePixelRatio || 1;
+    const initialTier = normalizeQualityTier(
+      options.quality ?? loadStoredQuality(this.qualityStorage),
+    );
+    const initialQuality = resolveQuality(initialTier, devicePixelRatio);
 
     this.renderer = new WebGLRenderer({
       canvas: this.canvas,
-      antialias: true,
+      // MSAA is a WebGL context attribute fixed at creation; manual low starts
+      // without it. Automatic degradation then lowers pixel ratio and overlays.
+      antialias: initialQuality.antialias,
       // Transparent PNG export needs an alpha channel; the normal view still
       // paints an opaque clear colour.
       alpha: true,
@@ -221,9 +253,14 @@ class ThreeSceneView implements SceneView {
     this.renderer.outputColorSpace = SRGBColorSpace;
     this.renderer.toneMapping = ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.05;
-    this.pixelRatio = Math.min(globalThis.devicePixelRatio || 1, 2);
+    this.pixelRatio = initialQuality.pixelRatio;
     this.renderer.setPixelRatio(this.pixelRatio);
     this.renderer.setClearColor(PALETTE.background, 1);
+    this.quality = new AdaptiveQuality({
+      devicePixelRatio,
+      manual: initialTier,
+      onChange: (state) => this.applyQuality(state),
+    });
 
     this.scene.background = new Color(PALETTE.background);
     this.scene.fog = new Fog(PALETTE.background, 1600, 5200);
@@ -275,23 +312,59 @@ class ThreeSceneView implements SceneView {
     // Frames are scheduled only by input or an invalidation. A hidden or idle
     // window therefore runs no animation callback and issues no draw calls.
     this.controls.addEventListener("change", this.scheduleFrame);
+    this.applyQuality(this.quality.state);
     this.scheduleFrame();
   }
 
   setDocument(document: SceneDocument, selection: readonly string[]): void {
     this.setCameraMode(document.viewMode === "2d" ? "2d" : "3d");
-    this.clearObjects();
-    this.clearSections();
-    const selected = new Set(selection);
-    for (const object of document.objects) {
-      const view = buildObjectView(object, selected.has(object.id));
-      this.views.set(object.id, view);
-      this.root.add(view.group);
-      this.applyResolution(view);
+    const nextSelected = new Set(selection);
+    const previous = [...this.views.values()].map((view) => ({
+      id: view.id,
+      object: view.object,
+      selected: this.selected.has(view.id),
+    }));
+    const plan = planSceneSync(previous, document.objects, nextSelected);
+
+    for (const id of plan.removed) {
+      const view = this.views.get(id);
+      if (!view) continue;
+      disposeObjectView(view);
+      this.views.delete(id);
     }
+
+    for (const update of plan.updates) {
+      const object = document.objects.find((item) => item.id === update.id);
+      if (!object) continue;
+      const existing = this.views.get(update.id);
+      if (!existing || update.action === "rebuild") {
+        if (existing) disposeObjectView(existing);
+        const view = buildObjectView(object, nextSelected.has(object.id));
+        this.views.set(object.id, view);
+        this.root.add(view.group);
+        this.applyResolution(view);
+      } else {
+        existing.object = object;
+        if (update.action === "transform") this.applyTransform(existing, object);
+        existing.group.name = object.name;
+      }
+    }
+    this.selected.clear();
+    for (const id of selection) this.selected.add(id);
+
+    this.applyOverlayVisibility(this.quality.state.overlays);
     this.applyRenderOrder();
     this.updateHighlight();
-    if (document.section?.enabled) this.buildSection(document.section);
+
+    const nextSectionKey = JSON.stringify(document.section ?? null);
+    if (document.section?.enabled) {
+      if (plan.hasGeometryChange || this.sectionKey !== nextSectionKey) {
+        this.buildSection(document.section);
+      }
+    } else if (this.sectionOverlays.length > 0) {
+      this.clearSections();
+    }
+    this.sectionKey = nextSectionKey;
     this.invalidate();
   }
 
@@ -586,6 +659,21 @@ class ThreeSceneView implements SceneView {
     this.invalidate();
   }
 
+  getQuality(): QualityState {
+    return this.quality.state;
+  }
+
+  setQuality(tier: QualityTier): void {
+    const next = normalizeQualityTier(tier);
+    this.quality.setManual(next);
+    saveStoredQuality(this.qualityStorage, next);
+  }
+
+  subscribeQuality(listener: (state: QualityState) => void): () => void {
+    this.qualityListeners.add(listener);
+    return () => this.qualityListeners.delete(listener);
+  }
+
   async exportPNG(options: ExportImageOptions = {}): Promise<Uint8Array> {
     const width = Math.max(1, Math.round(options.width ?? 1920));
     const height = Math.max(1, Math.round(options.height ?? 1080));
@@ -689,6 +777,7 @@ class ThreeSceneView implements SceneView {
 
   dispose(): void {
     this.disposed = true;
+    this.qualityListeners.clear();
     if (this.frameHandle !== null) cancelAnimationFrame(this.frameHandle);
     this.frameHandle = null;
     this.controls.removeEventListener("change", this.scheduleFrame);
@@ -867,6 +956,42 @@ class ThreeSceneView implements SceneView {
     setLineResolution(view, this.width, this.height);
   }
 
+  private applyTransform(view: ObjectView, object: SceneObject): void {
+    const transform = object.transform;
+    view.group.position.set(
+      transform.position[0],
+      transform.position[1],
+      transform.position[2],
+    );
+    view.group.rotation.set(
+      degreesToRadians(transform.rotation[0]),
+      degreesToRadians(transform.rotation[1]),
+      degreesToRadians(transform.rotation[2]),
+    );
+    view.group.scale.set(transform.scale[0], transform.scale[1], transform.scale[2]);
+  }
+
+  private applyOverlayVisibility(overlays: boolean): void {
+    for (const view of this.views.values()) {
+      // Triangle-less curves have no surface, so their feature edges stay
+      // visible even when quality turns edge/diagonal/vertex overlays off.
+      const isCurve = (view.surface.geometry.getIndex()?.count ?? 0) === 0;
+      if (view.edges) view.edges.visible = overlays || isCurve;
+      if (view.diagonals) view.diagonals.visible = overlays;
+      if (view.vertices) view.vertices.visible = overlays;
+    }
+  }
+
+  private applyQuality(state: QualityState): void {
+    if (this.renderer.getPixelRatio() !== state.pixelRatio) {
+      this.pixelRatio = state.pixelRatio;
+      this.renderer.setPixelRatio(state.pixelRatio);
+    }
+    this.applyOverlayVisibility(state.overlays);
+    for (const listener of this.qualityListeners) listener(state);
+    this.invalidate();
+  }
+
   private applyRenderOrder(): void {
     const cameraPosition = this.camera.position;
     const translucent = [...this.views.values()]
@@ -909,7 +1034,7 @@ class ThreeSceneView implements SceneView {
     this.highlight.visible = true;
   }
 
-  /** Lower pixel ratio when frames consistently exceed the budget. */
+  /** Feed one frame delta to the adaptive policy; it ignores idle gaps. */
   private adaptQuality(time: number): void {
     if (this.lastFrame === 0) {
       this.lastFrame = time;
@@ -917,23 +1042,17 @@ class ThreeSceneView implements SceneView {
     }
     const delta = time - this.lastFrame;
     this.lastFrame = time;
-    if (delta > 200) return; // tab was backgrounded; don't count it
-    this.frameCount += 1;
-    this.frameTime += delta;
-    if (this.frameCount < 90) return;
-    const average = this.frameTime / this.frameCount;
-    this.frameCount = 0;
-    this.frameTime = 0;
-    if (average > 26 && this.pixelRatio > 1) {
-      this.pixelRatio = Math.max(1, this.pixelRatio - 0.5);
-      this.renderer.setPixelRatio(this.pixelRatio);
-      this.resize();
-    }
+    this.quality.sample(delta);
   }
 
   private clearObjects(): void {
     for (const view of this.views.values()) disposeObjectView(view);
     this.views.clear();
+    this.selected.clear();
     this.root.clear();
   }
+}
+
+function degreesToRadians(degrees: number): number {
+  return (degrees * Math.PI) / 180;
 }

@@ -299,11 +299,10 @@ func buildAIInterpreter(model, endpoint, temperature, credentialTarget string, l
 }
 
 func newLogger(dir string) (*logging.Logger, func(), error) {
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return nil, nil, err
-	}
-	name := "core-" + time.Now().Format("2006-01-02") + ".jsonl"
-	file, err := os.OpenFile(filepath.Join(dir, name), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+	file, err := logging.OpenRotatingFile(logging.FileConfig{
+		Dir:    dir,
+		Prefix: "core",
+	})
 	if err != nil {
 		return nil, nil, err
 	}

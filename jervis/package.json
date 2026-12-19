@@ -31,6 +31,8 @@
     "test:phase8:acceptance": "node tools/verify-phase8.mjs",
     "test:phase9": "vitest run packages/geometry/src/generators.test.ts packages/geometry/src/measurement.test.ts packages/geometry/src/section.test.ts packages/commands/src/grammar.test.ts packages/commands/src/engine.test.ts packages/commands/src/phase9.acceptance.test.ts packages/renderer/src/build.test.ts apps/desktop/src/state/useSceneStore.test.ts --reporter=verbose && go -C core test -buildvcs=false ./internal/ai ./internal/schema ./internal/ipc",
     "test:phase9:acceptance": "vitest run packages/commands/src/phase9.acceptance.test.ts --reporter=verbose",
+    "test:phase10": "vitest run packages/geometry/src/generators.test.ts packages/geometry/src/measurement.test.ts packages/geometry/src/section.test.ts packages/commands/src/grammar.test.ts packages/commands/src/engine.test.ts packages/commands/src/malformed.test.ts packages/commands/src/history.property.test.ts packages/commands/src/phase10.performance.test.ts packages/commands/src/phase9.acceptance.test.ts packages/renderer/src/build.test.ts packages/renderer/src/sync.test.ts packages/renderer/src/quality.test.ts packages/renderer/src/snapshot.test.ts packages/interaction/src/index.test.ts packages/interaction/src/stream.test.ts packages/vision/src/index.test.ts apps/desktop/src/lib/hardening.test.ts apps/desktop/src/state/useSceneStore.test.ts --reporter=verbose && go -C core test -buildvcs=false ./internal/ai ./internal/ipc ./internal/logging ./internal/schema ./internal/settings ./internal/voice ./internal/storage",
+    "test:phase10:acceptance": "node tools/verify-phase10.mjs",
     "models": "node tools/download-models.mjs",
     "models:voice": "node tools/download-models.mjs --voice"
   },
