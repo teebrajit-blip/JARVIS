@@ -56,7 +56,7 @@
         },
         "onlineAI": {
           "type": "boolean",
-          "description": "Whether unmatched commands may use online AI in phase 8. Off by default."
+          "description": "Whether unmatched text may use the online Gemini assistant for chat replies and validated commands. Off by default."
         }
       }
     },
@@ -218,6 +218,38 @@
         "text": {
           "type": "string",
           "description": "Short confirmation or reply to speak locally."
+        },
+        "followUp": {
+          "type": "boolean",
+          "description": "After speaking, listen for a follow-up utterance without another wake word."
+        },
+        "followUpTimeoutMs": {
+          "type": "integer",
+          "minimum": 1000,
+          "maximum": 30000,
+          "description": "How long to wait for a follow-up utterance; defaults to 10000 ms."
+        }
+      }
+    },
+    "VoiceInterruptResult": {
+      "title": "VoiceInterruptResult",
+      "description": "Result of voice.interrupt. Stops any speech and returns the assistant to idle while keeping the microphone pipeline active for the wake word.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["active", "state"],
+      "properties": {
+        "active": {
+          "type": "boolean",
+          "description": "Whether the microphone pipeline remains active."
+        },
+        "state": {
+          "type": "string",
+          "enum": ["idle", "listening", "processing", "speaking", "error"],
+          "description": "Current assistant state."
+        },
+        "reason": {
+          "type": "string",
+          "description": "Optional explanation."
         }
       }
     },

@@ -28,11 +28,16 @@ export function AssistantOverlay() {
   const tts = useVoiceStore((store) => store.tts);
   const error = useVoiceStore((store) => store.error);
   const conversation = useVoiceStore((store) => store.conversation);
+  const chatBusy = useVoiceStore((store) => store.chatBusy);
   const submit = useVoiceStore((store) => store.submit);
   const startVoice = useVoiceStore((store) => store.start);
   const stopVoice = useVoiceStore((store) => store.stop);
+  const interrupt = useVoiceStore((store) => store.interrupt);
+  const clearConversation = useVoiceStore((store) => store.clearConversation);
   const closeOverlay = useVoiceStore((store) => store.closeOverlay);
   const openCreationMode = useVoiceStore((store) => store.openCreationMode);
+  const online = useCoreStore((store) => store.online);
+  const aiEnabled = useCoreStore((store) => store.aiEnabled);
   const indicator = useVoiceStore((store) => store.indicator)();
 
   const [text, setText] = useState("");
@@ -83,7 +88,8 @@ export function AssistantOverlay() {
     else void startVoice("push-to-talk");
   };
 
-  const visible = conversation.entries.slice(-5);
+  const visible = conversation.entries.slice(-8);
+  const busyState = state === "listening" || state === "processing" || state === "speaking";
 
   return (
     <div className="assistant-shell flex h-full flex-col overflow-hidden rounded-[20px] border border-line-2/80 bg-panel/95 text-ink shadow-2xl backdrop-blur-xl">
@@ -110,6 +116,15 @@ export function AssistantOverlay() {
         </div>
         <button
           type="button"
+          onClick={clearConversation}
+          title="New chat"
+          aria-label="New chat"
+          className="rounded-full border border-line px-2 py-1 text-[10px] text-muted transition hover:border-line-2 hover:text-ink"
+        >
+          ⟲
+        </button>
+        <button
+          type="button"
           onClick={() => void openCreationMode()}
           className="rounded-full border border-line px-2.5 py-1 text-[10px] uppercase tracking-wider text-muted transition hover:border-accent/50 hover:text-ink"
         >
@@ -130,9 +145,20 @@ export function AssistantOverlay() {
         className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-4 py-3"
       >
         {visible.length === 0 ? (
-          <div className="m-auto max-w-[260px] text-center text-[11px] leading-relaxed text-dim">
-            Say “Hey Jervis, create a Möbius band”, type a command, or press Ctrl+Alt+J
-            anywhere.
+          <div className="m-auto max-w-[280px] text-center text-[11px] leading-relaxed text-dim">
+            <p>Say “Hey Jervis…”, type a command, or ask a question.</p>
+            <div className="mt-2 flex flex-wrap justify-center gap-1">
+              {["What can you do?", "Create a cube", "Make it glass"].map((suggestion) => (
+                <button
+                  key={suggestion}
+                  type="button"
+                  onClick={() => void submit(suggestion)}
+                  className="rounded-full border border-line px-2 py-0.5 text-[10px] text-muted transition hover:border-accent/40 hover:text-ink"
+                >
+                  {suggestion}
+                </button>
+              ))}
+            </div>
           </div>
         ) : (
           visible.map((entry) => (
@@ -150,6 +176,11 @@ export function AssistantOverlay() {
             </div>
           ))
         )}
+        {chatBusy ? (
+          <div className="mr-auto rounded-xl border border-line bg-panel-2/60 px-3 py-1.5 text-[11px] text-muted">
+            Asking Gemini…
+          </div>
+        ) : null}
       </div>
 
       {error ? (
@@ -177,9 +208,18 @@ export function AssistantOverlay() {
           ref={inputRef}
           value={text}
           onChange={(event) => setText(event.target.value)}
-          placeholder="Ask Jervis…"
+          placeholder={aiEnabled ? "Ask Jervis anything…" : "Type a local command…"}
           className="min-w-0 flex-1 rounded-full border border-line bg-void/60 px-3 py-1.5 text-[12px] text-ink outline-none placeholder:text-dim focus:border-accent/60"
         />
+        {busyState ? (
+          <button
+            type="button"
+            onClick={() => void interrupt()}
+            className="rounded-full border border-bad/40 bg-bad/10 px-2.5 py-1.5 text-[11px] text-bad transition hover:border-bad/70"
+          >
+            Stop
+          </button>
+        ) : null}
         <button
           type="submit"
           disabled={!text.trim()}
@@ -193,6 +233,9 @@ export function AssistantOverlay() {
         <span className={microphone ? "text-ok" : ""}>Mic {microphone ? "on" : "off"}</span>
         <span className={wakeWord ? "text-ok" : ""}>Wake {wakeWord ? "ready" : "off"}</span>
         <span className={tts ? "text-ok" : ""}>TTS {tts ? "ready" : "off"}</span>
+        <span className={online ? "text-ok" : aiEnabled ? "text-warn" : ""}>
+          AI {online ? "online" : aiEnabled ? "enabled" : "off"}
+        </span>
         <span className="ml-auto normal-case tracking-normal">Esc to close</span>
       </div>
     </div>

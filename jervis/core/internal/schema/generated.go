@@ -2,6 +2,28 @@
 
 package schema
 
+// AiChatMessage One prior user or assistant turn sent as conversation context.
+type AiChatMessage struct {
+	// Who produced this turn.
+	Role string `json:"role"`
+	// Plain text of the turn.
+	Text string `json:"text"`
+}
+
+// AiChatResult Result of ai.chat. Commands are always re-validated by the frontend; statuses other than ok carry a short user-facing message.
+type AiChatResult struct {
+	// AI chat result schema version.
+	SchemaVersion int `json:"schemaVersion"`
+	// Outcome category. ok carries a reply and/or validated commands.
+	Status string `json:"status"`
+	// Assistant reply text; plain text, never code or HTML.
+	Reply string `json:"reply,omitempty"`
+	// An optional CommandEnvelope validated by the core; the frontend validates it again with Zod before the Action Engine applies it.
+	Commands map[string]any `json:"commands,omitempty"`
+	// Short user-facing message; never a raw stack trace or provider error.
+	Message string `json:"message"`
+}
+
 // AiInterpretResult Result of ai.interpret. Commands are always re-validated by the frontend; statuses other than ok degrade to offline commands.
 type AiInterpretResult struct {
 	// AI result schema version.
@@ -243,7 +265,7 @@ type VoiceSettings struct {
 	Hotkey string `json:"hotkey"`
 	// Register Jervis to start hidden in the tray at login.
 	Autostart bool `json:"autostart"`
-	// Whether unmatched commands may use online AI in phase 8. Off by default.
+	// Whether unmatched text may use the online Gemini assistant for chat replies and validated commands. Off by default.
 	OnlineAI bool `json:"onlineAI"`
 }
 
@@ -305,6 +327,20 @@ type VoiceStopResult struct {
 type VoiceSpeakParams struct {
 	// Short confirmation or reply to speak locally.
 	Text string `json:"text"`
+	// After speaking, listen for a follow-up utterance without another wake word.
+	FollowUp bool `json:"followUp,omitempty"`
+	// How long to wait for a follow-up utterance; defaults to 10000 ms.
+	FollowUpTimeoutMs int `json:"followUpTimeoutMs,omitempty"`
+}
+
+// VoiceInterruptResult Result of voice.interrupt. Stops any speech and returns the assistant to idle while keeping the microphone pipeline active for the wake word.
+type VoiceInterruptResult struct {
+	// Whether the microphone pipeline remains active.
+	Active bool `json:"active"`
+	// Current assistant state.
+	State string `json:"state"`
+	// Optional explanation.
+	Reason string `json:"reason,omitempty"`
 }
 
 // VoiceSpeakResult Result of voice.speak. Speech begins asynchronously and is cancelled by a newer request or barge-in.
@@ -491,6 +527,16 @@ type SceneObject struct {
 // Action is a union of several shapes.
 // Kept as a free-form JSON object; the frontend validates it with Zod.
 type Action = map[string]any
+
+// AiChatParams Parameters for ai.chat. The current message, a bounded scene summary and a short conversation history may leave the machine, and only while online AI is enabled.
+type AiChatParams struct {
+	// The user's chat message or command text.
+	Text string `json:"text"`
+	// Compact JSON summary of objects, key params, selection and mode. Never contains vertices or indices.
+	SceneSummary string `json:"sceneSummary"`
+	// Recent conversation turns, oldest first. System messages are never sent.
+	History []AiChatMessage `json:"history,omitempty"`
+}
 
 // AiInterpretParams Parameters for ai.interpret. Only command text and a bounded scene summary leave the machine, and only while online AI is enabled.
 type AiInterpretParams struct {

@@ -19,16 +19,24 @@ import {
   SettingsSetResultSchema,
   StatusDataSchema,
   TranscriptEventDataSchema,
+  VoiceInterruptResultSchema,
   VoiceSpeakResultSchema,
   VoiceStartResultSchema,
   VoiceStateDataSchema,
   VoiceStopResultSchema,
   WakeEventDataSchema,
+  type AiChatMessage,
   type ServerEvent,
   type VoiceSettings,
 } from "@jervis/schemas";
 import { create } from "zustand";
 
+import {
+  AI_CHAT_DISABLED_MESSAGE,
+  AI_CHAT_UNAVAILABLE_MESSAGE,
+  requestOnlineChat,
+} from "../lib/aiRouter";
+import { buildSceneSummary } from "../lib/sceneSummary";
 import {
   hideAssistantWindow,
   emitDesktop,
@@ -69,6 +77,7 @@ interface VoiceUiState {
   settingsLoaded: boolean;
   error: string | null;
   busy: boolean;
+  chatBusy: boolean;
   /** True in the main window; the overlay only mirrors and forwards. */
   controller: boolean;
   attach: (options?: { controller?: boolean }) => void;
@@ -76,7 +85,8 @@ interface VoiceUiState {
   activate: (source: string) => void;
   start: (mode?: "wake" | "push-to-talk") => Promise<void>;
   stop: () => Promise<void>;
-  speak: (text: string) => Promise<void>;
+  interrupt: () => Promise<void>;
+  speak: (text: string, options?: { followUp?: boolean }) => Promise<void>;
   submit: (text: string) => Promise<void>;
   loadSettings: () => Promise<void>;
   updateSettings: (patch: Partial<VoiceSettings>) => Promise<void>;
@@ -90,11 +100,26 @@ interface VoiceUiState {
 const machine = new AssistantMachine("idle");
 let attached = false;
 let unsubscribeCore: (() => void) | null = null;
-let unsubscribeShell: (() => void) | null = null;
+let unsubscribeShell: Array<() => void> = [];
 let lastActivation = 0;
 
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+/** Recent user/assistant turns only; system status lines are never sent. */
+export function conversationHistory(log: ConversationLog): AiChatMessage[] {
+  return log.entries
+    .filter((entry) => entry.role === "user" || entry.role === "assistant")
+    .map((entry) => ({ role: entry.role as "user" | "assistant", text: entry.text.trim() }))
+    .filter((entry) => entry.text.length > 0)
+    .slice(-12);
+}
+
+function isConversationLog(value: unknown): value is ConversationLog {
+  if (!value || typeof value !== "object") return false;
+  const candidate = value as { entries?: unknown; nextId?: unknown };
+  return Array.isArray(candidate.entries) && typeof candidate.nextId === "number";
 }
 
 export const useVoiceStore = create<VoiceUiState>((set, get) => {
@@ -108,35 +133,46 @@ export const useVoiceStore = create<VoiceUiState>((set, get) => {
     text: string,
     options: { source?: "voice" | "text" | "system"; ok?: boolean } = {},
   ) => {
-    set((state) => ({
-      conversation: appendConversationEntry(state.conversation, {
-        role,
-        text,
-        source: options.source ?? (role === "user" ? "voice" : "system"),
-        ...(options.ok !== undefined ? { ok: options.ok } : {}),
-      }),
-    }));
+    const next = appendConversationEntry(get().conversation, {
+      role,
+      text,
+      source: options.source ?? (role === "user" ? "voice" : "system"),
+      ...(options.ok !== undefined ? { ok: options.ok } : {}),
+    });
+    set({ conversation: next });
+    // The main window owns the conversation; the overlay mirrors this event.
+    if (get().controller) void emitDesktop("assistant:conversation", next);
   };
 
-  const say = async (text: string) => {
-    const clean = replyForOutcome({ ok: true, message: text });
-    append("assistant", clean);
-    if (get().controller) void emitDesktop("assistant:reply", { text: clean });
-    if (!get().tts) {
-      sync("idle");
+  const speakReply = async (text: string, options: { followUp?: boolean } = {}) => {
+    const clean = text.trim();
+    if (!clean || !get().controller) return;
+    // Follow-up listening only makes sense while the local pipeline is armed.
+    const followUp = Boolean(options.followUp && get().active && get().settings.voiceEnabled);
+    if (!get().tts && !followUp) {
+      // Nothing to speak and no follow-up to arm; a typed chat stays silent.
       return;
     }
     try {
       const speakable = clean.length > 600 ? `${clean.slice(0, 599)}…` : clean;
-      const raw = await useCoreStore.getState().call("voice.speak", { text: speakable });
+      const raw = await useCoreStore.getState().call("voice.speak", {
+        text: speakable,
+        ...(followUp ? { followUp: true } : {}),
+      });
       const result = VoiceSpeakResultSchema.parse(raw);
       sync(result.state);
-      if (!result.queued && result.reason) set({ error: result.reason });
+      if (result.state === "error" && result.reason) set({ error: result.reason });
     } catch (error) {
       // A missing TTS adapter must not swallow the visible reply.
       set({ error: messageOf(error) });
       sync("idle");
     }
+  };
+
+  const say = async (text: string, options: { followUp?: boolean } = {}) => {
+    const clean = replyForOutcome({ ok: true, message: text });
+    append("assistant", clean);
+    await speakReply(clean, options);
   };
 
   const saveCreation = async (name?: string): Promise<string> => {
@@ -148,33 +184,90 @@ export const useVoiceStore = create<VoiceUiState>((set, get) => {
     return "I could not save this creation.";
   };
 
-  const runIntent = async (input: string, echoUser: boolean) => {
-    const settings = get().settings;
-    const intent = parseAssistantIntent(input, { wakePhrase: settings.wakePhrase });
-    if (intent.type === "empty" || intent.type === "wake-only") return;
-    if (echoUser) {
-      const spoken = stripWakePhrase(input, settings.wakePhrase).text;
-      append("user", spoken || input, { source: "voice" });
+  const chatWithAI = async (
+    text: string,
+    history: AiChatMessage[],
+    options: { followUp?: boolean } = {},
+  ) => {
+    set({ chatBusy: true, error: null, overlayOpen: true });
+    const summary = buildSceneSummary(
+      useSceneStore.getState().document,
+      useSceneStore.getState().selection,
+      "create",
+    );
+    const result = await requestOnlineChat(
+      (method, params) => useCoreStore.getState().call(method, params),
+      text,
+      summary,
+      history,
+    );
+    set({ chatBusy: false });
+
+    if (result.status !== "ok") {
+      const message = result.message.trim() || AI_CHAT_UNAVAILABLE_MESSAGE;
+      append("assistant", message);
+      await speakReply(message, { followUp: options.followUp });
+      return;
     }
 
+    const outcome = result.commands
+      ? useSceneStore.getState().applyAssistantCommands(text, result.commands)
+      : null;
+    const reply = result.reply?.trim() ?? "";
+    const spoken =
+      outcome && !outcome.ok ? outcome.message : reply || outcome?.message || "Done.";
+    if (spoken) append("assistant", spoken);
+    if (outcome && !outcome.ok) set({ error: outcome.message });
+    if (spoken) await speakReply(spoken, { followUp: options.followUp });
+  };
+
+  const runIntent = async (
+    input: string,
+    options: { echo?: boolean; source?: "voice" | "text" } = {},
+  ) => {
+    const settings = get().settings;
+    const source = options.source ?? "voice";
+    const intent = parseAssistantIntent(input, { wakePhrase: settings.wakePhrase });
+    if (intent.type === "empty" || intent.type === "wake-only") return;
+
+    // Capture history before echoing the current line so it is not duplicated
+    // in the provider prompt.
+    const history = conversationHistory(get().conversation);
+    if (options.echo) {
+      const spoken = stripWakePhrase(input, settings.wakePhrase).text;
+      append("user", spoken || input, { source });
+    }
+
+    const followUp = source === "voice" && get().active;
     switch (intent.type) {
       case "save-project": {
         const reply = await saveCreation(intent.name);
-        await say(reply);
+        await say(reply, { followUp });
         return;
       }
       case "dismiss":
+        await get().interrupt();
         append("assistant", "Okay.");
         get().closeOverlay();
         return;
       case "help":
         await say(
-          "Try “create a Möbius band”, “make it transparent”, “show diagonals”, “explain the cube”, “show equations for a sphere”, “save this creation”, or “undo”.",
+          "Try “create a Möbius band”, “make it transparent”, “show diagonals”, “explain the cube”, “show equations for a sphere”, “save this creation”, “undo”, or just ask me a question.",
+          { followUp },
         );
         return;
       case "command": {
-        const outcome = await useSceneStore.getState().runCommand(intent.text, "voice");
-        await say(outcome.message);
+        // Deterministic local grammar always wins, even with online AI on.
+        const local = useSceneStore.getState().tryLocalCommand(intent.text, source);
+        if (local) {
+          await say(local.message, { followUp });
+          return;
+        }
+        if (!useCoreStore.getState().aiEnabled) {
+          await say(AI_CHAT_DISABLED_MESSAGE);
+          return;
+        }
+        await chatWithAI(intent.raw, history, { followUp });
         return;
       }
     }
@@ -218,6 +311,7 @@ export const useVoiceStore = create<VoiceUiState>((set, get) => {
     settingsLoaded: false,
     error: null,
     busy: false,
+    chatBusy: false,
     controller: true,
 
     indicator: () => assistantIndicator(get().state, { wakePhrase: get().settings.wakePhrase }),
@@ -229,17 +323,27 @@ export const useVoiceStore = create<VoiceUiState>((set, get) => {
       unsubscribeCore = subscribeCoreEvents((event) => get().handleEvent(event));
       void listenDesktop<{ source?: string }>("assistant:wake", (payload) => {
         get().activate(payload?.source ?? "hotkey");
-      }).then((off) => {
-        unsubscribeShell = off;
-      });
+      }).then((off) => unsubscribeShell.push(off));
       if (get().controller) {
-        void listenDesktop<{ text?: string }>("assistant:command", (payload) => {
-          if (payload?.text) void runIntent(payload.text, true);
-        });
+        void listenDesktop<{ text?: string; source?: "voice" | "text" }>(
+          "assistant:command",
+          (payload) => {
+            if (payload?.text) {
+              void runIntent(payload.text, {
+                echo: true,
+                source: payload.source === "voice" ? "voice" : "text",
+              });
+            }
+          },
+        ).then((off) => unsubscribeShell.push(off));
+        void listenDesktop("assistant:conversation:request", () => {
+          void emitDesktop("assistant:conversation", get().conversation);
+        }).then((off) => unsubscribeShell.push(off));
       } else {
-        void listenDesktop<{ text?: string }>("assistant:reply", (payload) => {
-          if (payload?.text) append("assistant", payload.text);
-        });
+        void listenDesktop<ConversationLog>("assistant:conversation", (payload) => {
+          if (isConversationLog(payload)) set({ conversation: payload });
+        }).then((off) => unsubscribeShell.push(off));
+        void emitDesktop("assistant:conversation:request");
       }
     },
 
@@ -280,7 +384,7 @@ export const useVoiceStore = create<VoiceUiState>((set, get) => {
         if (!parsed.success || !parsed.data.final) return;
         set({ overlayOpen: true });
         if (get().controller) {
-          void runIntent(parsed.data.text, true);
+          void runIntent(parsed.data.text, { echo: true, source: "voice" });
         } else {
           const spoken = stripWakePhrase(parsed.data.text, get().settings.wakePhrase).text;
           if (spoken) append("user", spoken, { source: "voice" });
@@ -339,17 +443,23 @@ export const useVoiceStore = create<VoiceUiState>((set, get) => {
       }
     },
 
-    speak: async (text) => {
-      const clean = text.trim();
-      if (!clean) return;
-      append("assistant", clean);
+    interrupt: async () => {
+      set({ error: null });
       try {
-        const raw = await useCoreStore.getState().call("voice.speak", { text: clean });
-        const result = VoiceSpeakResultSchema.parse(raw);
+        const raw = await useCoreStore.getState().call("voice.interrupt");
+        const result = VoiceInterruptResultSchema.parse(raw);
+        set({ active: result.active });
         sync(result.state);
       } catch (error) {
         set({ error: messageOf(error) });
       }
+    },
+
+    speak: async (text, options = {}) => {
+      const clean = text.trim();
+      if (!clean) return;
+      append("assistant", clean);
+      await speakReply(clean, options);
     },
 
     submit: async (text) => {
@@ -357,11 +467,11 @@ export const useVoiceStore = create<VoiceUiState>((set, get) => {
       if (!clean) return;
       set({ overlayOpen: true });
       if (get().controller) {
-        await runIntent(clean, true);
+        await runIntent(clean, { echo: true, source: "text" });
         return;
       }
       append("user", clean, { source: "text" });
-      await emitDesktop("assistant:command", { text: clean });
+      await emitDesktop("assistant:command", { text: clean, source: "text" });
     },
 
     loadSettings: async () => {
@@ -412,7 +522,11 @@ export const useVoiceStore = create<VoiceUiState>((set, get) => {
       }
     },
 
-    clearConversation: () => set({ conversation: clearConversationLog(get().conversation) }),
+    clearConversation: () => {
+      const next = clearConversationLog(get().conversation);
+      set({ conversation: next, error: null });
+      if (get().controller) void emitDesktop("assistant:conversation", next);
+    },
   };
 });
 
@@ -425,9 +539,9 @@ export async function takePendingActivation(): Promise<void> {
 /** Test helper: drop module-level subscriptions and reset the FSM. */
 export function resetVoiceStoreForTest(): void {
   unsubscribeCore?.();
-  unsubscribeShell?.();
+  for (const off of unsubscribeShell) off();
   unsubscribeCore = null;
-  unsubscribeShell = null;
+  unsubscribeShell = [];
   attached = false;
   lastActivation = 0;
   machine.sync("idle");

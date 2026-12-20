@@ -62,6 +62,7 @@ type Config struct {
 // production implementation is *ai.Service; tests may inject a fake.
 type AIInterpreter interface {
 	Interpret(ctx context.Context, text, sceneSummary string) ai.Result
+	Chat(ctx context.Context, text, sceneSummary string, history []ai.ChatMessage) ai.Result
 	Configured() bool
 	CircuitOpen() bool
 }

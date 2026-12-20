@@ -1,9 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
 
 import {
+  AI_CHAT_DISABLED_MESSAGE,
+  AI_CHAT_UNAVAILABLE_MESSAGE,
   AI_INVALID_MESSAGE,
   AI_OFFLINE_NO_MATCH_MESSAGE,
   AI_UNAVAILABLE_MESSAGE,
+  requestOnlineChat,
   requestOnlineInterpretation,
 } from "./aiRouter";
 
@@ -117,5 +120,113 @@ describe("aiRouter", () => {
     expect(AI_INVALID_MESSAGE).toBe("I didn't understand that.");
     expect(AI_UNAVAILABLE_MESSAGE).toContain("couldn't reach Gemini");
     expect(AI_OFFLINE_NO_MATCH_MESSAGE).toContain(AI_INVALID_MESSAGE);
+  });
+});
+
+describe("requestOnlineChat", () => {
+  it("returns a plain reply and sends bounded history as data", async () => {
+    const call = vi.fn(async () => ({
+      schemaVersion: 1,
+      status: "ok",
+      message: "",
+      reply: "  A torus is a doughnut-shaped surface.  ",
+    }));
+    const history = [
+      { role: "user" as const, text: "hello" },
+      { role: "assistant" as const, text: "Hi!" },
+    ];
+    const result = await requestOnlineChat(call, "what is a torus?", `{"objects":[]}`, history);
+    expect(call).toHaveBeenCalledWith("ai.chat", {
+      text: "what is a torus?",
+      sceneSummary: `{"objects":[]}`,
+      history,
+    });
+    expect(result).toEqual({
+      status: "ok",
+      reply: "A torus is a doughnut-shaped surface.",
+      message: "",
+    });
+  });
+
+  it("validates optional commands and enforces the AI source", async () => {
+    const result = await requestOnlineChat(
+      async () => ({
+        schemaVersion: 1,
+        status: "ok",
+        message: "",
+        reply: "Made it glass.",
+        commands: validEnvelope,
+      }),
+      "make it glass",
+      `{"objects":[]}`,
+    );
+    expect(result.status).toBe("ok");
+    expect(result.reply).toBe("Made it glass.");
+    expect(result.commands).toMatchObject({ source: "ai", rawText: "make it glass" });
+  });
+
+  it("rejects unknown actions, empty replies and malformed payloads", async () => {
+    const unknown = await requestOnlineChat(
+      async () => ({
+        schemaVersion: 1,
+        status: "ok",
+        message: "",
+        reply: "Running code.",
+        commands: { schemaVersion: 1, source: "ai", actions: [{ type: "RUN_CODE" }] },
+      }),
+      "run this",
+      `{"objects":[]}`,
+    );
+    expect(unknown).toEqual({ status: "invalid", message: AI_INVALID_MESSAGE });
+
+    const empty = await requestOnlineChat(
+      async () => ({ schemaVersion: 1, status: "ok", message: "", reply: "   " }),
+      "hello",
+      `{"objects":[]}`,
+    );
+    expect(empty).toEqual({ status: "invalid", message: AI_INVALID_MESSAGE });
+
+    const malformed = await requestOnlineChat(
+      async () => ({ schemaVersion: 1, status: "ok" }),
+      "hello",
+      `{"objects":[]}`,
+    );
+    expect(malformed).toEqual({ status: "invalid", message: AI_INVALID_MESSAGE });
+  });
+
+  it("keeps short user-facing copy for disabled and unavailable states", async () => {
+    const disabled = await requestOnlineChat(
+      async () => ({
+        schemaVersion: 1,
+        status: "disabled",
+        message: AI_CHAT_DISABLED_MESSAGE,
+      }),
+      "hello",
+      `{"objects":[]}`,
+    );
+    expect(disabled).toEqual({ status: "disabled", message: AI_CHAT_DISABLED_MESSAGE });
+
+    const unavailable = await requestOnlineChat(
+      async () => ({ schemaVersion: 1, status: "unavailable", message: "" }),
+      "hello",
+      `{"objects":[]}`,
+    );
+    expect(unavailable).toEqual({
+      status: "unavailable",
+      message: AI_CHAT_UNAVAILABLE_MESSAGE,
+    });
+
+    const transport = await requestOnlineChat(
+      async () => {
+        throw new Error("ECONNREFUSED at hidden stack");
+      },
+      "hello",
+      `{"objects":[]}`,
+    );
+    expect(transport).toEqual({
+      status: "unavailable",
+      message: AI_CHAT_UNAVAILABLE_MESSAGE,
+    });
+    expect(transport.message).not.toContain("ECONNREFUSED");
   });
 });

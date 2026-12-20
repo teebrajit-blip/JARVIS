@@ -231,7 +231,7 @@ export function AssistantSettings() {
           onChange={(debugLogTranscripts) => void updateSettings({ debugLogTranscripts })}
         />
         <Toggle
-          label="Online AI fallback (Gemini)"
+          label="Online AI assistant (Gemini)"
           checked={settings.onlineAI}
           disabled={busy || !loaded}
           onChange={(onlineAI) => void updateSettings({ onlineAI })}
@@ -239,10 +239,12 @@ export function AssistantSettings() {
       </div>
 
       <p className="mt-2 text-[10px] leading-relaxed text-dim">
-        Online AI is off by default. When enabled, an unmatched command and a scene
-        summary under 2 KB (object names, types, key parameters, selection and mode —
-        never vertices) are sent to Gemini. Local commands always run first and nothing
-        is sent while offline. The API key stays in Windows Credential Manager.
+        Online AI is off by default. When enabled, unmatched text, up to 12 recent
+        conversation turns and a scene summary under 2 KB (object names, types, key
+        parameters, selection and mode — never vertices) are sent to Gemini for a chat
+        reply and, when you ask for a change, one validated command envelope. Local
+        commands always run first and nothing is sent while offline. The API key stays
+        in Windows Credential Manager.
       </p>
       <div className="mt-2 flex items-center justify-between gap-2 text-[10px] uppercase tracking-wider text-dim">
         <span>

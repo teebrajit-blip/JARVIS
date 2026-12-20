@@ -39,6 +39,10 @@ var (
 	aiParamsOnce   sync.Once
 	aiParamsSchema *jsonschema.Schema
 	aiParamsErr    error
+
+	aiChatParamsOnce   sync.Once
+	aiChatParamsSchema *jsonschema.Schema
+	aiChatParamsErr    error
 )
 
 func compileFile(path string) (*jsonschema.Schema, error) {
@@ -216,6 +220,21 @@ func ValidateAIInterpretParams(data []byte) error {
 		return err
 	}
 	return aiParamsSchema.Validate(value)
+}
+
+// ValidateAIChatParams checks the ai.chat request payload.
+func ValidateAIChatParams(data []byte) error {
+	aiChatParamsOnce.Do(func() {
+		aiChatParamsSchema, aiChatParamsErr = compileFile("json/ai-chat.schema.json")
+	})
+	if aiChatParamsErr != nil {
+		return aiChatParamsErr
+	}
+	var value any
+	if err := json.Unmarshal(data, &value); err != nil {
+		return err
+	}
+	return aiChatParamsSchema.Validate(value)
 }
 
 // ErrNotImplemented is returned by phase-1 placeholders.

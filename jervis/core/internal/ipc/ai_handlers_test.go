@@ -21,11 +21,15 @@ import (
 const testAICommand = `{"schemaVersion":1,"source":"ai","rawText":"hi","actions":[{"type":"CREATE_OBJECT","objectType":"cube"}]}`
 
 type fakeInterpreter struct {
-	mu       sync.Mutex
-	calls    int
-	lastText string
-	lastSum  string
-	fn       func(text, summary string) (ai.Commands, error)
+	mu        sync.Mutex
+	calls     int
+	lastText  string
+	lastSum   string
+	lastChat  string
+	chatCalls int
+	chatHist  []ai.ChatMessage
+	fn        func(text, summary string) (ai.Commands, error)
+	chatFn    func(text, summary string, history []ai.ChatMessage) ai.Result
 }
 
 func (f *fakeInterpreter) Interpret(_ context.Context, text, summary string) (ai.Commands, error) {
@@ -36,6 +40,19 @@ func (f *fakeInterpreter) Interpret(_ context.Context, text, summary string) (ai
 	fn := f.fn
 	f.mu.Unlock()
 	return fn(text, summary)
+}
+
+func (f *fakeInterpreter) Chat(_ context.Context, text, summary string, history []ai.ChatMessage) ai.Result {
+	f.mu.Lock()
+	f.chatCalls++
+	f.lastChat = text
+	f.chatHist = append([]ai.ChatMessage(nil), history...)
+	chatFn := f.chatFn
+	f.mu.Unlock()
+	if chatFn != nil {
+		return chatFn(text, summary, history)
+	}
+	return ai.Result{SchemaVersion: 1, Status: ai.StatusOK, Reply: "chat: " + text}
 }
 
 func (f *fakeInterpreter) callCount() int {
@@ -369,14 +386,14 @@ func TestAIStatusReportsOfflineWhenEnabledButUnconfigured(t *testing.T) {
 	// A nil interpreter models a missing key/model; no network call is possible.
 	service := ai.NewService(nil, ai.ServiceConfig{}, store, logging.Discard())
 	srv, err := New(Config{
-		Token:         testToken,
-		Origins:       []string{testOrigin},
-		Version:       "test",
-		Logger:        logging.Discard(),
-		PingInterval:  time.Minute,
-		Settings:      settingsService,
-		Storage:       store,
-		AI:            service,
+		Token:        testToken,
+		Origins:      []string{testOrigin},
+		Version:      "test",
+		Logger:       logging.Discard(),
+		PingInterval: time.Minute,
+		Settings:     settingsService,
+		Storage:      store,
+		AI:           service,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -388,5 +405,147 @@ func TestAIStatusReportsOfflineWhenEnabledButUnconfigured(t *testing.T) {
 	result := service.Interpret(context.Background(), "hello", `{"objects":[]}`)
 	if result.Status != ai.StatusUnavailable {
 		t.Fatalf("unconfigured result = %+v", result)
+	}
+}
+
+type fakeChatAI struct {
+	mu      sync.Mutex
+	calls   int
+	last    string
+	history []ai.ChatMessage
+}
+
+func (f *fakeChatAI) Interpret(context.Context, string, string) ai.Result {
+	return ai.Result{SchemaVersion: 1, Status: ai.StatusOK}
+}
+
+func (f *fakeChatAI) Chat(_ context.Context, text, _ string, history []ai.ChatMessage) ai.Result {
+	f.mu.Lock()
+	f.calls++
+	f.last = text
+	f.history = append([]ai.ChatMessage(nil), history...)
+	f.mu.Unlock()
+	return ai.Result{
+		SchemaVersion: 1,
+		Status:        ai.StatusOK,
+		Reply:         "A torus is a doughnut-shaped surface.",
+		Message:       "",
+	}
+}
+
+func (f *fakeChatAI) Configured() bool  { return true }
+func (f *fakeChatAI) CircuitOpen() bool { return false }
+
+func newChatTestServer(t *testing.T, onlineAI bool) (*fakeChatAI, string) {
+	t.Helper()
+	store, err := storage.Open(t.TempDir())
+	if err != nil {
+		t.Fatalf("storage.Open: %v", err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	settingsService, err := settings.New(store)
+	if err != nil {
+		t.Fatalf("settings.New: %v", err)
+	}
+	if onlineAI {
+		if _, err := settingsService.Update(map[string]json.RawMessage{"onlineAI": json.RawMessage(`true`)}); err != nil {
+			t.Fatalf("enable onlineAI: %v", err)
+		}
+	}
+	fake := &fakeChatAI{}
+	srv, err := New(Config{
+		Token:        testToken,
+		Origins:      []string{testOrigin},
+		Version:      "test",
+		Logger:       logging.Discard(),
+		PingInterval: time.Minute,
+		Storage:      store,
+		Settings:     settingsService,
+		AI:           fake,
+	})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	ts := httptest.NewServer(srv.Handler())
+	t.Cleanup(ts.Close)
+	return fake, "ws" + ts.URL[4:] + "/ws"
+}
+
+func TestAIChatRequiresOptInAndReturnsReply(t *testing.T) {
+	fake, url := newChatTestServer(t, false)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	conn, _, err := dial(t, url+"?token="+testToken, testOrigin)
+	if err != nil {
+		t.Fatalf("dial: %v", err)
+	}
+	t.Cleanup(func() { _ = conn.Close(websocket.StatusNormalClosure, "") })
+	_ = readInitialStatus(t, conn, ctx)
+
+	// Disabled: the handler short-circuits and never calls the provider.
+	resp := callStorage(t, conn, ctx, "chat-off-1", "ai.chat", map[string]any{
+		"text": "what is a torus?", "sceneSummary": `{"objects":[]}`,
+	})
+	if resp.Error != nil {
+		t.Fatalf("ai.chat disabled: %+v", resp.Error)
+	}
+	var disabled ai.Result
+	raw, _ := json.Marshal(resp.Result)
+	if err := json.Unmarshal(raw, &disabled); err != nil {
+		t.Fatal(err)
+	}
+	if disabled.Status != ai.StatusDisabled || disabled.Message != ai.MessageChatDisabled || disabled.Reply != "" {
+		t.Fatalf("disabled chat = %+v", disabled)
+	}
+	fake.mu.Lock()
+	calls := fake.calls
+	fake.mu.Unlock()
+	if calls != 0 {
+		t.Fatalf("chat provider called while disabled: %d", calls)
+	}
+
+	// History is bounded before it can leave the machine.
+	tooMuch := make([]map[string]any, 13)
+	for i := range tooMuch {
+		tooMuch[i] = map[string]any{"role": "user", "text": "hello"}
+	}
+	resp = callStorage(t, conn, ctx, "chat-bad-history", "ai.chat", map[string]any{
+		"text": "hello", "sceneSummary": `{"objects":[]}`, "history": tooMuch,
+	})
+	if resp.Error == nil || resp.Error.Code != CodeInvalidParams {
+		t.Fatalf("invalid history response = %+v", resp.Error)
+	}
+
+	resp = callStorage(t, conn, ctx, "settings-chat-on", "settings.set", map[string]any{"onlineAI": true})
+	if resp.Error != nil {
+		t.Fatalf("settings.set onlineAI: %+v", resp.Error)
+	}
+
+	resp = callStorage(t, conn, ctx, "chat-on-1", "ai.chat", map[string]any{
+		"text":         "what is a torus?",
+		"sceneSummary": `{"objects":[]}`,
+		"history": []map[string]any{
+			{"role": "user", "text": "hi"},
+			{"role": "assistant", "text": "Hello!"},
+		},
+	})
+	if resp.Error != nil {
+		t.Fatalf("ai.chat enabled: %+v", resp.Error)
+	}
+	var result ai.Result
+	raw, _ = json.Marshal(resp.Result)
+	if err := json.Unmarshal(raw, &result); err != nil {
+		t.Fatal(err)
+	}
+	if result.Status != ai.StatusOK || result.Reply != "A torus is a doughnut-shaped surface." {
+		t.Fatalf("chat result = %+v", result)
+	}
+	fake.mu.Lock()
+	calls = fake.calls
+	last := fake.last
+	history := append([]ai.ChatMessage(nil), fake.history...)
+	fake.mu.Unlock()
+	if calls != 1 || last != "what is a torus?" || len(history) != 2 || history[1].Role != "assistant" {
+		t.Fatalf("provider chat calls=%d text=%q history=%+v", calls, last, history)
 	}
 }

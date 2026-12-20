@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 
+import { AssistantChat } from "./components/AssistantChat";
 import { AssistantSettings } from "./components/AssistantSettings";
 import { CommandBar } from "./components/CommandBar";
 import { IpcContract } from "./components/IpcContract";
@@ -114,6 +115,7 @@ export default function App() {
         </div>
         <aside className="min-h-0 space-y-4 overflow-y-auto">
           <ProjectPanel />
+          <AssistantChat />
           <AssistantSettings />
           <PropertiesPanel />
           <PhaseCard />

@@ -204,3 +204,59 @@ func TestSettingsAndVoiceOverIPC(t *testing.T) {
 		t.Fatalf("voice.stop = %+v", stopped)
 	}
 }
+
+func TestVoiceSpeakFollowUpAndInterruptOverIPC(t *testing.T) {
+	url := newVoiceServer(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+	defer cancel()
+
+	conn, _, err := dial(t, url+"?token="+testToken, testOrigin)
+	if err != nil {
+		t.Fatalf("dial: %v", err)
+	}
+	defer conn.Close(websocket.StatusNormalClosure, "")
+	if _, _, err := conn.Read(ctx); err != nil { // status
+		t.Fatal(err)
+	}
+
+	resp := callStorage(t, conn, ctx, "voice-start", "voice.start", map[string]any{"mode": "wake"})
+	if resp.Error != nil {
+		t.Fatalf("voice.start: %+v", resp.Error)
+	}
+
+	// An out-of-range follow-up timeout is rejected without speaking.
+	resp = callStorage(t, conn, ctx, "speak-bad-timeout", "voice.speak", map[string]any{
+		"text": "hello", "followUp": true, "followUpTimeoutMs": 500,
+	})
+	if resp.Error == nil || resp.Error.Code != CodeInvalidParams {
+		t.Fatalf("invalid follow-up timeout = %+v", resp.Error)
+	}
+
+	resp = callStorage(t, conn, ctx, "speak-follow-up", "voice.speak", map[string]any{
+		"text": "Sure, go ahead.", "followUp": true, "followUpTimeoutMs": 1000,
+	})
+	if resp.Error != nil {
+		t.Fatalf("voice.speak: %+v", resp.Error)
+	}
+	var spoken schema.VoiceSpeakResult
+	raw, _ := json.Marshal(resp.Result)
+	if err := json.Unmarshal(raw, &spoken); err != nil {
+		t.Fatal(err)
+	}
+	if !spoken.Queued || spoken.State != voice.StateSpeaking {
+		t.Fatalf("voice.speak = %+v", spoken)
+	}
+
+	resp = callStorage(t, conn, ctx, "interrupt-1", "voice.interrupt", nil)
+	if resp.Error != nil {
+		t.Fatalf("voice.interrupt: %+v", resp.Error)
+	}
+	var interrupted schema.VoiceInterruptResult
+	raw, _ = json.Marshal(resp.Result)
+	if err := json.Unmarshal(raw, &interrupted); err != nil {
+		t.Fatal(err)
+	}
+	if !interrupted.Active || interrupted.State != voice.StateIdle {
+		t.Fatalf("voice.interrupt = %+v", interrupted)
+	}
+}

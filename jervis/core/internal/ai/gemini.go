@@ -32,7 +32,8 @@ type GeminiConfig struct {
 	HTTPClient *http.Client
 }
 
-// Gemini implements Interpreter using Gemini's JSON response-schema mode.
+// Gemini implements Interpreter and ChatInterpreter using Gemini's JSON
+// response-schema mode.
 type Gemini struct {
 	endpoint    string
 	apiKey      string
@@ -102,8 +103,8 @@ type geminiResponse struct {
 	} `json:"promptFeedback"`
 }
 
-// Interpret performs one request. Resilience (timeout, retry, breaker) wraps
-// this call in Service.
+// Interpret performs one command-interpretation request. Resilience (timeout,
+// retry, breaker) wraps this call in Service.
 func (g *Gemini) Interpret(ctx context.Context, text, sceneSummary string) (Commands, error) {
 	systemPrompt, err := BuildSystemPrompt(sceneSummary)
 	if err != nil {
@@ -125,10 +126,43 @@ func (g *Gemini) Interpret(ctx context.Context, text, sceneSummary string) (Comm
 		return nil, err
 	}
 	userData := `{"commandText":` + string(quoted) + `}`
+	return g.post(ctx, systemPrompt, []geminiContent{{Role: "user", Parts: []geminiPart{{Text: userData}}}}, responseSchema)
+}
 
+// Chat performs one assistant-chat request. The bounded history and message
+// are sent as data in a JSON wrapper; the API key is only sent in a header.
+func (g *Gemini) Chat(ctx context.Context, text, sceneSummary string, history []ChatMessage) (Commands, error) {
+	systemPrompt, err := BuildChatSystemPrompt(sceneSummary)
+	if err != nil {
+		return nil, err
+	}
+	schemaRaw, err := BuildChatResponseSchema()
+	if err != nil {
+		return nil, err
+	}
+	var responseSchema any
+	if err := json.Unmarshal(schemaRaw, &responseSchema); err != nil {
+		return nil, fmt.Errorf("ai: decode chat schema: %w", err)
+	}
+	conversation := make([]ChatMessage, len(history))
+	copy(conversation, history)
+	userData, err := json.Marshal(struct {
+		Message      string        `json:"message"`
+		Conversation []ChatMessage `json:"conversation"`
+	}{
+		Message:      text,
+		Conversation: conversation,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return g.post(ctx, systemPrompt, []geminiContent{{Role: "user", Parts: []geminiPart{{Text: string(userData)}}}}, responseSchema)
+}
+
+func (g *Gemini) post(ctx context.Context, systemPrompt string, contents []geminiContent, responseSchema any) (Commands, error) {
 	payload := geminiRequest{
 		SystemInstruction: geminiContent{Parts: []geminiPart{{Text: systemPrompt}}},
-		Contents:          []geminiContent{{Role: "user", Parts: []geminiPart{{Text: userData}}}},
+		Contents:          contents,
 		GenerationConfig: geminiGenerationConfig{
 			Temperature:      g.temperature,
 			ResponseMimeType: "application/json",

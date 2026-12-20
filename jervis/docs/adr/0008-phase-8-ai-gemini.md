@@ -1,6 +1,6 @@
 # ADR 0008 — Phase 8 Gemini fallback and offline math explanations
 
-- **Status:** accepted
+- **Status:** accepted; extended by ADR 0011
 - **Date:** 2026-12-17
 - **Phase:** 8 (online AI fallback, validated AI commands, math explanations)
 - **Related invariants:** 1 (AI never mutates the scene), 3 (every change is a

@@ -315,4 +315,27 @@ describe("useSceneStore", () => {
     useSceneStore.getState().clearExplanation();
     expect(useSceneStore.getState().explanation).toBeNull();
   });
+
+  it("exposes local-only matching and applies validated assistant envelopes", () => {
+    const local = useSceneStore.getState().tryLocalCommand("create a cube");
+    expect(local?.ok).toBe(true);
+    expect(useSceneStore.getState().document.objects).toHaveLength(1);
+
+    const logLength = useSceneStore.getState().commandLog.length;
+    const missed = useSceneStore.getState().tryLocalCommand("what is a torus?");
+    expect(missed).toBeNull();
+    expect(useSceneStore.getState().commandLog).toHaveLength(logLength);
+    expect(useSceneStore.getState().lastError).toBeNull();
+
+    const outcome = useSceneStore.getState().applyAssistantCommands("add a sphere", {
+      schemaVersion: 1,
+      source: "ai",
+      rawText: "add a sphere",
+      actions: [{ type: "CREATE_OBJECT", objectType: "sphere", name: "Ball" }],
+    });
+    expect(outcome.ok).toBe(true);
+    expect(useSceneStore.getState().document.objects).toHaveLength(2);
+    expect(useSceneStore.getState().document.objects[1].name).toBe("Ball");
+    expect(useSceneStore.getState().history[0]).toMatchObject({ source: "ai", label: "add a sphere" });
+  });
 });

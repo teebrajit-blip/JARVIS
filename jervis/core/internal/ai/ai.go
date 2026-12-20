@@ -35,6 +35,20 @@ type Interpreter interface {
 	Interpret(ctx context.Context, text, sceneSummary string) (Commands, error)
 }
 
+// ChatMessage is one prior user or assistant turn sent to a chat provider as
+// bounded conversation context. System prompts are never built from it.
+type ChatMessage struct {
+	Role string `json:"role"`
+	Text string `json:"text"`
+}
+
+// ChatInterpreter is an optional capability of an Interpreter that can return
+// a plain-text assistant reply, optional commands, or both. Interpreters that
+// only implement Interpret are wrapped as a reply-less command result.
+type ChatInterpreter interface {
+	Chat(ctx context.Context, text, sceneSummary string, history []ChatMessage) (Commands, error)
+}
+
 // Result statuses shared with the frontend schema.
 const (
 	StatusOK          = "ok"
@@ -46,10 +60,12 @@ const (
 // User-facing messages; errors never include raw stack traces or provider
 // internals.
 const (
-	MessageDisabled    = "Online AI is disabled; using offline commands."
-	MessageUnavailable = "I couldn't reach Gemini, using offline commands."
-	MessageInvalid     = "I didn't understand that."
-	MessageEmpty       = "Type a command first."
+	MessageDisabled        = "Online AI is disabled; using offline commands."
+	MessageUnavailable     = "I couldn't reach Gemini, using offline commands."
+	MessageInvalid         = "I didn't understand that."
+	MessageEmpty           = "Type a command first."
+	MessageChatDisabled    = "Online AI is off, so I can only run local commands."
+	MessageChatUnavailable = "I couldn't reach Gemini right now."
 )
 
 // Result is the payload of ai.interpret. It matches the generated
@@ -58,6 +74,7 @@ type Result struct {
 	SchemaVersion int             `json:"schemaVersion"`
 	Status        string          `json:"status"`
 	Commands      json.RawMessage `json:"commands,omitempty"`
+	Reply         string          `json:"reply,omitempty"`
 	Message       string          `json:"message"`
 }
 
@@ -252,6 +269,144 @@ func (s *Service) Interpret(ctx context.Context, text, sceneSummary string) Resu
 		Commands:      normalized,
 		Message:       "",
 	}
+}
+
+// ChatResult returns a plain-text reply with optional validated commands.
+// The provider output is parsed strictly; commands still pass the exact same
+// schema validation and normalization as ai.interpret. The service never
+// executes code or mutates the scene.
+type chatOutput struct {
+	Reply    string          `json:"reply"`
+	Commands json.RawMessage `json:"commands"`
+}
+
+// Chat runs the optional general-assistant turn. Recent history is bounded and
+// validated before it can leave the machine; invalid history is rejected
+// without calling the provider.
+func (s *Service) Chat(ctx context.Context, text, sceneSummary string, history []ChatMessage) Result {
+	invalid := func(raw string) Result {
+		if s != nil {
+			s.recordFailure()
+			s.logger.Warn("rejected online AI chat output")
+			s.recordAudit(text, sceneSummary, StatusInvalid, raw, MessageInvalid)
+		}
+		return Result{SchemaVersion: 1, Status: StatusInvalid, Message: MessageInvalid}
+	}
+
+	text = strings.TrimSpace(text)
+	if text == "" || len([]rune(text)) > 2000 || len(sceneSummary) > 2048 {
+		return Result{SchemaVersion: 1, Status: StatusInvalid, Message: MessageInvalid}
+	}
+	cleanHistory, ok := validateChatHistory(history)
+	if !ok {
+		return Result{SchemaVersion: 1, Status: StatusInvalid, Message: MessageInvalid}
+	}
+	if s == nil || s.interpreter == nil {
+		return Result{SchemaVersion: 1, Status: StatusUnavailable, Message: MessageChatUnavailable}
+	}
+	if s.CircuitOpen() {
+		s.logger.Warn("online AI circuit is open; using offline commands")
+		return Result{SchemaVersion: 1, Status: StatusUnavailable, Message: MessageChatUnavailable}
+	}
+
+	var (
+		lastErr   error
+		rawOutput Commands
+	)
+	for attempt := 1; attempt <= s.cfg.MaxAttempts; attempt++ {
+		attemptCtx, cancel := context.WithTimeout(ctx, s.cfg.Timeout)
+		var (
+			output Commands
+			err    error
+		)
+		if chat, ok := s.interpreter.(ChatInterpreter); ok {
+			output, err = chat.Chat(attemptCtx, text, sceneSummary, cleanHistory)
+		} else {
+			var commands Commands
+			commands, err = s.interpreter.Interpret(attemptCtx, text, sceneSummary)
+			if err == nil {
+				output, err = json.Marshal(map[string]json.RawMessage{"commands": commands})
+			}
+		}
+		cancel()
+		if err == nil {
+			rawOutput = output
+			lastErr = nil
+			break
+		}
+		lastErr = err
+		if attempt < s.cfg.MaxAttempts && isTransient(err) && ctx.Err() == nil {
+			s.logger.Warn("online AI chat attempt failed; retrying once", "attempt", attempt)
+			sleep := time.NewTimer(s.cfg.RetryBackoff)
+			select {
+			case <-ctx.Done():
+				sleep.Stop()
+			case <-sleep.C:
+			}
+			if ctx.Err() != nil {
+				break
+			}
+			continue
+		}
+		break
+	}
+	if lastErr != nil {
+		s.recordFailure()
+		s.logger.Warn("online AI chat unavailable", "err", lastErr)
+		s.recordAudit(text, sceneSummary, StatusUnavailable, "", MessageChatUnavailable)
+		return Result{SchemaVersion: 1, Status: StatusUnavailable, Message: MessageChatUnavailable}
+	}
+
+	var parsed chatOutput
+	if err := json.Unmarshal(rawOutput, &parsed); err != nil {
+		return invalid(string(rawOutput))
+	}
+	reply := strings.TrimSpace(parsed.Reply)
+	if len([]rune(reply)) > 2000 {
+		return invalid(string(rawOutput))
+	}
+	var commands json.RawMessage
+	if rawCommands := strings.TrimSpace(string(parsed.Commands)); rawCommands != "" && rawCommands != "null" {
+		if err := s.cfg.Validate(parsed.Commands); err != nil {
+			return invalid(string(rawOutput))
+		}
+		normalized, err := normalizeCommands(parsed.Commands, text)
+		if err != nil {
+			return invalid(string(rawOutput))
+		}
+		commands = normalized
+	}
+	if reply == "" && len(commands) == 0 {
+		return invalid(string(rawOutput))
+	}
+	s.recordSuccess()
+	s.recordAudit(text, sceneSummary, StatusOK, string(rawOutput), "")
+	return Result{
+		SchemaVersion: 1,
+		Status:        StatusOK,
+		Reply:         reply,
+		Commands:      commands,
+		Message:       "",
+	}
+}
+
+func validateChatHistory(history []ChatMessage) ([]ChatMessage, bool) {
+	if len(history) > 12 {
+		return nil, false
+	}
+	clean := make([]ChatMessage, 0, len(history))
+	for _, message := range history {
+		role := strings.TrimSpace(message.Role)
+		if role != "user" && role != "assistant" {
+			return nil, false
+		}
+		text := strings.TrimSpace(message.Text)
+		if text == "" || len([]rune(text)) > 2000 {
+			return nil, false
+		}
+		clean = append(clean, ChatMessage{Role: role, Text: text})
+	}
+	return clean, true
 }
 
 func isTransient(err error) bool {

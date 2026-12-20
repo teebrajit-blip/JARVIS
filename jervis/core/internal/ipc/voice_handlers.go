@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
+	"time"
 
 	"github.com/jervis/jervis/core/internal/schema"
 	"github.com/jervis/jervis/core/internal/settings"
@@ -204,7 +205,15 @@ func (s *Server) handleVoiceAndSettings(ctx context.Context, out *wsWriter, req 
 			s.writeError(ctx, out, req.ID, CodeInvalidParams, "voice.speak text is too long")
 			return true
 		}
-		snapshot := s.cfg.Voice.Speak(params.Text)
+		if params.FollowUpTimeoutMs != 0 &&
+			(params.FollowUpTimeoutMs < 1000 || params.FollowUpTimeoutMs > 30000) {
+			s.writeError(ctx, out, req.ID, CodeInvalidParams, "followUpTimeoutMs must be between 1000 and 30000")
+			return true
+		}
+		snapshot := s.cfg.Voice.SpeakWithOptions(params.Text, voice.SpeakOptions{
+			FollowUp:        params.FollowUp,
+			FollowUpTimeout: time.Duration(params.FollowUpTimeoutMs) * time.Millisecond,
+		})
 		s.broadcast("status", s.statusData())
 		reason := snapshot.Reason
 		if snapshot.State != voice.StateSpeaking && reason == "" {
@@ -214,6 +223,20 @@ func (s *Server) handleVoiceAndSettings(ctx context.Context, out *wsWriter, req 
 			Queued: snapshot.State == voice.StateSpeaking,
 			State:  snapshot.State,
 			Reason: reason,
+		})
+		return true
+
+	case "voice.interrupt":
+		if s.cfg.Voice == nil {
+			s.writeError(ctx, out, req.ID, CodeInternal, "the voice pipeline is not available")
+			return true
+		}
+		snapshot := s.cfg.Voice.Interrupt()
+		s.broadcast("status", s.statusData())
+		s.writeResult(ctx, out, req.ID, schema.VoiceInterruptResult{
+			Active: snapshot.Active,
+			State:  snapshot.State,
+			Reason: snapshot.Reason,
 		})
 		return true
 	}

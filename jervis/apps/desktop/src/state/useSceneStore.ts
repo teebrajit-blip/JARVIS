@@ -61,8 +61,12 @@ interface SceneUiState {
   lastError: string | null;
   /** Deterministic local grammar only; fast and offline. */
   run: (text: string, source?: CommandSource) => CommandOutcome;
+  /** Local grammar only; null when the text is not a local command. */
+  tryLocalCommand: (text: string, source?: CommandSource) => CommandOutcome | null;
   /** Full router: local grammar first, then online AI when enabled. */
   runCommand: (text: string, source?: CommandSource) => Promise<CommandOutcome>;
+  /** Apply one already-validated assistant envelope through the Action Engine. */
+  applyAssistantCommands: (text: string, command: CommandEnvelope) => CommandOutcome;
   /** UI editors (properties panel, pointer drags) go through the same engine. */
   dispatch: (actions: Action[], options?: DispatchOptions) => CommandOutcome;
   undo: () => void;
@@ -130,10 +134,21 @@ export const useSceneStore = create<SceneUiState>((set, get) => {
     return outcome;
   };
 
-  const applyLocal = (trimmed: string, source: CommandSource): CommandOutcome | null => {
+  const applyLocal = (
+    trimmed: string,
+    source: CommandSource,
+    options: { fallbackOnFailedExplanation?: boolean } = {},
+  ): CommandOutcome | null => {
     const command = parseLocalCommand(trimmed);
     if (!command) return null;
+    // Explanations and equations are the only local commands that can
+    // plausibly also be a general question ("what is a torus?"). When the
+    // scene cannot answer one, leave the text unmatched instead of logging a
+    // pointless scene error first; the router can ask online chat or report
+    // that online AI is off.
+    const explanatory = isExplanatoryActions(command.actions);
     const outcome = applyCommand(scene, source === "text" ? command : { ...command, source });
+    if (options.fallbackOnFailedExplanation && explanatory && !outcome.ok) return null;
     record(trimmed, outcome);
     return outcome;
   };
@@ -165,6 +180,14 @@ export const useSceneStore = create<SceneUiState>((set, get) => {
       return applyLocal(trimmed, source) ?? noMatch(trimmed);
     },
 
+    tryLocalCommand: (text, source = "text") => {
+      const trimmed = text.trim();
+      if (!trimmed) return null;
+      // A scene explanation that cannot run is left unmatched so the router
+      // can treat it as a general question (or report that online AI is off).
+      return applyLocal(trimmed, source, { fallbackOnFailedExplanation: true });
+    },
+
     runCommand: async (text, source = "text") => {
       const trimmed = text.trim();
       if (!trimmed) return emptyOutcome();
@@ -185,14 +208,7 @@ export const useSceneStore = create<SceneUiState>((set, get) => {
       );
 
       if (interpreted.status === "ok" && interpreted.commands) {
-        const command: CommandEnvelope = {
-          ...interpreted.commands,
-          source: "ai",
-          rawText: interpreted.commands.rawText?.trim() || trimmed,
-        };
-        const outcome = applyCommand(scene, command);
-        record(trimmed, outcome);
-        return outcome;
+        return get().applyAssistantCommands(trimmed, interpreted.commands);
       }
 
       const outcome: CommandOutcome = {
@@ -203,6 +219,18 @@ export const useSceneStore = create<SceneUiState>((set, get) => {
         questions: [],
         message: interpreted.message || AI_UNAVAILABLE_MESSAGE,
       };
+      record(trimmed, outcome);
+      return outcome;
+    },
+
+    applyAssistantCommands: (text, command) => {
+      const trimmed = text.trim();
+      const normalized: CommandEnvelope = {
+        ...command,
+        source: "ai",
+        rawText: command.rawText?.trim() || trimmed,
+      };
+      const outcome = applyCommand(scene, normalized);
       record(trimmed, outcome);
       return outcome;
     },
@@ -278,6 +306,13 @@ export function resetScene(): void {
     lastMessage: null,
     lastError: null,
   });
+}
+
+function isExplanatoryActions(actions: Action[]): boolean {
+  return (
+    actions.length > 0 &&
+    actions.every((action) => action.type === "EXPLAIN_OBJECT" || action.type === "SHOW_EQUATIONS")
+  );
 }
 
 function labelForActions(actions: Action[]): string {

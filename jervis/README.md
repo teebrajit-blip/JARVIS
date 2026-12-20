@@ -6,17 +6,17 @@ A local-first desktop creation workspace driven by voice, gestures and typed
 commands. This repository implements the v1.1 architecture: a thin Tauri (Rust)
 shell, a React/TypeScript frontend, and a Go core sidecar.
 
-> **Phase 10 status.** All ten first-milestone steps still work, with the 25-shape
-> library from phase 9 and optional Gemini fallback from phase 8. Phase 10 adds
-> incremental renderer sync, an adaptive/manual quality selector, rotated
-> structured logs, a stricter CSP and minimal Tauri capabilities, plus the
-> phase 10 offline test matrix: malformed AI-output tables, history property
-> tests, a multi-source interaction stream model, headless geometry snapshots,
-> a local latency benchmark and an offline real-core acceptance script. Hardware
-> budgets (60 fps, camera/voice latency, tray CPU/memory) and clean-machine MSI
-> installation remain documented verification limits; all local/offline features
-> work without a network, key or AI module. Online AI is off by default and API
-> keys live only in Windows Credential Manager.
+> **Phase 11 status.** All earlier phases still work, with the 25-shape library
+> and the optional Gemini path. Phase 11 upgrades online AI into a general
+> assistant: `ai.chat` returns a short plain-text reply plus optional validated
+> command envelopes, the main window and assistant overlay share one bounded
+> conversation, and voice replies can open a follow-up listening window without
+> asking for the wake phrase again. Local grammar still runs first and online AI
+> remains off by default. Live Gemini requires a stored key, `JERVIS_GEMINI_MODEL`
+> and the **Online AI assistant (Gemini)** toggle; automated suites use a real
+> core with a deterministic mock provider. Live Gemini quality/quota,
+> clean-machine MSI installation and physical hand/acoustic budget measurements
+> remain unverified here (see the phase verification notes).
 
 ---
 
@@ -91,11 +91,13 @@ buttons.
 For voice, press **Ctrl + Alt + J** (or use the tray's **Ask Jervis**) to raise
 the compact assistant overlay and speak, or type into it. With the optional Vosk
 model installed, say “Hey Jervis” from the main window; the overlay opens,
-listens for one command and returns to idle. Voice and typed input share the
-same local grammar, so “create a Möbius band” and “save this creation” behave
-identically.
+listens for one utterance, answers aloud when local TTS is available, then keeps
+listening briefly for follow-up turns without repeating “Hey Jervis”. A
+follow-up timeout, **Stop**, or a wake/barge-in returns the assistant to idle
+while the wake word stays armed. Voice and typed input share the same local
+grammar, so “create a Möbius band” and “save this creation” behave identically.
 
-Online AI is off by default. To try live Gemini fallback, store a key in Windows
+Online AI is off by default. To try live Gemini, store a key in Windows
 Credential Manager without putting it in a file, command line or shell history:
 
 ```powershell
@@ -104,11 +106,14 @@ pnpm build:cred
 # paste the Gemini API key, press Enter; it is read from stdin and never printed
 ```
 
-Then enable **Online AI fallback (Gemini)** in Assistant settings. The core reads
+Then enable **Online AI assistant (Gemini)** in Assistant settings. The core reads
 the model from `JERVIS_GEMINI_MODEL` (or `-gemini-model`), the temperature from
 `JERVIS_GEMINI_TEMPERATURE` (default `0.2`) and the optional custom endpoint from
-`JERVIS_GEMINI_ENDPOINT`. Without a model, key or network the toggle reports
-offline and local commands keep working.
+`JERVIS_GEMINI_ENDPOINT`. Without a key, model, network or enabled toggle the
+assistant reports offline/disabled and local commands keep working. With it on,
+unmatched text asks Gemini for a general reply and, when the request changes the
+scene, optional schema-validated commands; the main-window Assistant panel and
+overlay share the conversation and suggestions, with **New chat** to clear it.
 
 Run the automated acceptance suites:
 
@@ -429,39 +434,50 @@ jervis/
 ## Online AI and math explanations (phase 8)
 
 - **Local first, online only on request.** Typed, voice and overlay commands all
-  use `useSceneStore.runCommand()`: the local grammar runs synchronously and
-  wins. Only an unmatched phrase, with **Online AI fallback (Gemini)** enabled,
-  is sent to the Go core's `ai.interpret`. The setting is off by default, and the
-  core enforces it again, so a direct loopback client cannot bypass it.
-- **One validated envelope.** The core asks Gemini for structured JSON using the
-  shared command JSON Schema (`responseMimeType: "application/json"` plus
-  `responseJsonSchema`). Go validates the output, normalizes `source` to `ai` and
-  `rawText` to the user's phrase, and validates it again. The frontend
-  re-validates the IPC result and envelope with Zod before the Action Engine is
-  allowed to apply it. Unsupported actions such as `RUN_CODE` are rejected at
-  every layer. AI never mutates the scene; only the Action Engine does.
+  run the local grammar synchronously and deterministically first. Only an
+  unmatched phrase, with **Online AI assistant (Gemini)** enabled, reaches the Go
+  core: conversation text uses `ai.chat`; the command-only router still uses
+  `ai.interpret`. The setting is off by default, and the core enforces it again,
+  so a direct loopback client cannot bypass it.
+- **General chat plus validated control.** `ai.chat` returns a plain-text
+  `reply` (required by the response schema) and optional `commands`. Questions
+  get a reply only; scene requests can return both. The system prompt is a
+  general-assistant prompt that also carries the command JSON Schema, while the
+  user turn is `{"message": ..., "conversation": ...}` data. Conversation history
+  is bounded to the last 12 user/assistant turns, each at most 2000 characters;
+  system status lines are never sent.
+- **One validated envelope.** For both `ai.chat` commands and `ai.interpret`, the
+  core asks Gemini for structured JSON using the shared command JSON Schema
+  (`responseMimeType: "application/json"` plus `responseJsonSchema`). Go
+  validates the output, normalizes `source` to `ai` and `rawText` to the user's
+  phrase, and validates it again. The frontend re-validates the IPC result,
+  reply and envelope with Zod before the Action Engine is allowed to apply it.
+  Unsupported actions such as `RUN_CODE` are rejected at every layer. AI never
+  mutates the scene; only the Action Engine does.
 - **Prompt contract and privacy.** The system prompt contains the registry
   (types, parameter ranges, synonyms and equation labels), the command schema,
   the rules ("never output code", use `CLARIFY` when unsure) and the scene
-  summary. User text is passed separately as `{"commandText": "..."}` data, not
-  interpolated into instructions. The summary is at most 2048 UTF-8 bytes and
-  contains only mode, selected names, object count, and object names, types, up
-  to 12 rounded key parameters and a baked flag — never vertices, indices,
-  transforms or appearance.
+  summary. User text is passed separately as JSON data, not interpolated into
+  instructions. The summary is at most 2048 UTF-8 bytes and contains only mode,
+  selected names, object count, and object names, types, up to 12 rounded key
+  parameters and a baked flag — never vertices, indices, transforms or
+  appearance.
 - **Graceful failure.** One provider attempt has an 8-second timeout; transient
   failures get one retry after 250 ms; three consecutive failures open a 30-second
   circuit breaker. Status carries `aiEnabled` and `aiStatus`
   (`disabled | ready | offline`), and the top bar and settings panel flip to
-  Offline automatically. Invalid output says "I didn't understand that." and
-  unreachable Gemini says "I couldn't reach Gemini, using offline commands."
-  Raw rejected output stays in the local audit log; users never see stack traces.
+  Offline automatically. Invalid output says "I didn't understand that."; an
+  unreachable Gemini says "I couldn't reach Gemini, using offline commands." for
+  commands or "I couldn't reach Gemini right now." for chat; disabled chat says
+  "Online AI is off, so I can only run local commands." Raw rejected output stays
+  in the local audit log; users never see stack traces.
 - **Keys and audit.** The Gemini key lives only in Windows Credential Manager
   (default target `JERVIS:gemini`), read through `core/internal/secrets` and sent
   only in the `x-goog-api-key` header. `jervis-cred set` reads the key from stdin
   so it never appears in argv or shell history. Each provider call writes a
-  local SQLite `ai_audit` row (command text, scene summary, status, raw output,
-  short message); the settings panel shows it newest first. Keys never enter
-  files, the database or logs.
+  local SQLite `ai_audit` row (message/command text, scene summary, status, raw
+  output, short message); the settings panel shows it newest first. Keys never
+  enter files, the database or logs.
 - **Math without the network.** `EXPLAIN_OBJECT` and `SHOW_EQUATIONS` return
   text plus LaTeX and never change the scene or history. The local grammar
   recognises "explain the cube", "show equations for a sphere" and "formulas";
@@ -560,10 +576,12 @@ jervis/
   `pnpm dev` harness redirects them to `./logs/`. Tokens are never logged.
 - Camera frames, hand landmarks and idle microphone audio never leave the
   machine (sections 8 and 13.3 of the architecture).
-- Online AI is off by default. When enabled, only an unmatched command and the
-  bounded scene summary are sent to Gemini; each call is audited locally and
-  visible in Assistant settings. The API key is stored only in Windows
-  Credential Manager, never in a file, the database or logs.
+- Online AI is off by default. When enabled, an unmatched message, up to 12
+  recent user/assistant turns and the bounded scene summary are sent to Gemini
+  for a chat reply and optional validated commands; each call is audited locally
+  and visible in Assistant settings. System status lines are never sent. The API
+  key is stored only in Windows Credential Manager, never in a file, the database
+  or logs.
 
 ## Documentation
 
@@ -594,6 +612,9 @@ jervis/
 - [`docs/adr/0010-phase-10-hardening.md`](docs/adr/0010-phase-10-hardening.md)
   — incremental sync, adaptive quality and its documented departures, log
   rotation, CSP/capability hardening and the phase 10 test matrix.
+- [`docs/adr/0011-phase-11-general-assistant.md`](docs/adr/0011-phase-11-general-assistant.md)
+  — `ai.chat`, shared chat state across windows, multi-turn voice follow-up and
+  interrupt while preserving local-first validation.
 - [`docs/verification-phase1.md`](docs/verification-phase1.md) — what was run
   to prove phase 1 works, including the native desktop shell.
 - [`docs/verification-phase2.md`](docs/verification-phase2.md) — phase 2
@@ -616,6 +637,9 @@ jervis/
 - [`docs/verification-phase10.md`](docs/verification-phase10.md) — phase 10
   offline acceptance evidence, hardening checks, section 19 budget status and
   documented hardware/clean-machine limits.
+- [`docs/verification-phase11.md`](docs/verification-phase11.md) — phase 11
+  automated evidence for chat routing, shared conversation, follow-up voice and
+  interrupt, plus the unverified live-Gemini/hardware limits.
 - [`docs/adr/template.md`](docs/adr/template.md) — template for future
   decisions.
 

@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
 
 import { cn } from "../lib/cn";
+import { useCoreStore } from "../state/useCoreStore";
 import { useSceneStore } from "../state/useSceneStore";
+import { useVoiceStore } from "../state/useVoiceStore";
 
 const SUGGESTIONS = [
   "create a cube",
@@ -47,9 +49,19 @@ export function CommandBar() {
   }, [redo, undo]);
 
   function submit() {
-    if (!text.trim()) return;
-    void runCommand(text, "text");
+    const clean = text.trim();
+    if (!clean) return;
     setText("");
+
+    // Deterministic commands stay on the fast local path. Anything else is a
+    // question for the assistant when online AI is enabled; otherwise the
+    // command router still returns the usual offline no-match message.
+    if (useSceneStore.getState().tryLocalCommand(clean, "text")) return;
+    if (useCoreStore.getState().aiEnabled) {
+      void useVoiceStore.getState().submit(clean);
+      return;
+    }
+    void runCommand(clean, "text");
   }
 
   return (
@@ -67,7 +79,7 @@ export function CommandBar() {
               setText("");
             }
           }}
-          placeholder="Type a command — create a cube, undo, redo"
+          placeholder="Type a command or ask Jervis — create a cube, undo, what is a torus?"
           spellCheck={false}
           autoComplete="off"
           className="min-w-0 flex-1 bg-transparent font-mono text-sm text-ink outline-none placeholder:text-dim"

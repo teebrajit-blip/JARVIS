@@ -56,6 +56,46 @@ func (s *Server) handleAI(ctx context.Context, out *wsWriter, req schema.Request
 		s.broadcast("status", s.statusData())
 		return true
 
+	case "ai.chat":
+		if req.Params == nil {
+			s.writeError(ctx, out, req.ID, CodeInvalidParams, "ai.chat needs text and sceneSummary")
+			return true
+		}
+		raw, err := json.Marshal(req.Params)
+		if err != nil || schema.ValidateAIChatParams(raw) != nil {
+			s.writeError(ctx, out, req.ID, CodeInvalidParams, "invalid ai.chat params")
+			return true
+		}
+		var params schema.AiChatParams
+		if err := json.Unmarshal(raw, &params); err != nil {
+			s.writeError(ctx, out, req.ID, CodeInvalidParams, "invalid ai.chat params")
+			return true
+		}
+		if s.cfg.Settings == nil || !s.cfg.Settings.Get().OnlineAI {
+			s.writeResult(ctx, out, req.ID, ai.Result{
+				SchemaVersion: 1,
+				Status:        ai.StatusDisabled,
+				Message:       ai.MessageChatDisabled,
+			})
+			return true
+		}
+		if s.cfg.AI == nil {
+			s.writeResult(ctx, out, req.ID, ai.Result{
+				SchemaVersion: 1,
+				Status:        ai.StatusUnavailable,
+				Message:       ai.MessageChatUnavailable,
+			})
+			return true
+		}
+		history := make([]ai.ChatMessage, 0, len(params.History))
+		for _, message := range params.History {
+			history = append(history, ai.ChatMessage{Role: message.Role, Text: message.Text})
+		}
+		result := s.cfg.AI.Chat(ctx, params.Text, params.SceneSummary, history)
+		s.writeResult(ctx, out, req.ID, result)
+		s.broadcast("status", s.statusData())
+		return true
+
 	case "ai.log":
 		if s.cfg.Storage == nil {
 			s.writeError(ctx, out, req.ID, CodeInternal, "local AI log is not available")

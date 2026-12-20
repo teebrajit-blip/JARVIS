@@ -409,3 +409,88 @@ func TestWakePhraseVariants(t *testing.T) {
 		t.Fatal("command treated as wake-only")
 	}
 }
+
+func TestSpeakFollowUpListensWithoutWakeWordThenTimesOut(t *testing.T) {
+	speaker := &fakeSpeaker{available: true}
+	service, capture, _ := newTestService(t, nil, speaker, logging.Discard(), false)
+	events, unsubscribe := collectEvents(service)
+	defer unsubscribe()
+	_ = service.Start(ModeWake)
+	if capture.current() == nil {
+		t.Fatal("capture did not start")
+	}
+
+	snapshot := service.SpeakWithOptions("Sure, go ahead.", SpeakOptions{
+		FollowUp:        true,
+		FollowUpTimeout: 80 * time.Millisecond,
+	})
+	if snapshot.State != StateSpeaking {
+		t.Fatalf("speak snapshot = %+v", snapshot)
+	}
+
+	deadline := time.Now().Add(2 * time.Second)
+	for service.State() != StateListening && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if service.State() != StateListening {
+		t.Fatalf("state = %q, want listening for a follow-up", service.State())
+	}
+	waitEvent(t, events, EventState)
+
+	deadline = time.Now().Add(2 * time.Second)
+	for service.State() != StateIdle && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if service.State() != StateIdle {
+		t.Fatalf("state = %q, want idle after the follow-up timeout", service.State())
+	}
+	if lines := speaker.lines(); len(lines) != 1 || lines[0] != "Sure, go ahead." {
+		t.Fatalf("spoken = %v", lines)
+	}
+}
+
+func TestInterruptStopsSpeechAndKeepsPipelineActive(t *testing.T) {
+	speaker := &fakeSpeaker{available: true, delay: time.Second}
+	service, _, _ := newTestService(t, nil, speaker, logging.Discard(), false)
+	_ = service.Start(ModeWake)
+	_ = service.Speak("A long spoken answer.")
+	if service.State() != StateSpeaking {
+		t.Fatalf("state = %q, want speaking", service.State())
+	}
+
+	snapshot := service.Interrupt()
+	if snapshot.State != StateIdle || !snapshot.Active {
+		t.Fatalf("interrupt snapshot = %+v", snapshot)
+	}
+	speaker.mu.Lock()
+	stopped := speaker.stopped
+	speaker.mu.Unlock()
+	if stopped == 0 {
+		t.Fatal("interrupt did not stop the speaker")
+	}
+	if service.Snapshot().Mode != ModeWake {
+		t.Fatalf("mode = %q, want wake", service.Snapshot().Mode)
+	}
+}
+
+func TestInterruptCancelsPendingFollowUpTimeout(t *testing.T) {
+	speaker := &fakeSpeaker{available: true, delay: 10 * time.Millisecond}
+	service, _, _ := newTestService(t, nil, speaker, logging.Discard(), false)
+	_ = service.Start(ModeWake)
+	_ = service.SpeakWithOptions("Okay.", SpeakOptions{
+		FollowUp:        true,
+		FollowUpTimeout: 120 * time.Millisecond,
+	})
+	deadline := time.Now().Add(2 * time.Second)
+	for service.State() != StateListening && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if service.State() != StateListening {
+		t.Fatalf("state = %q, want listening", service.State())
+	}
+	_ = service.Interrupt()
+	time.Sleep(200 * time.Millisecond)
+	if service.State() != StateIdle {
+		t.Fatalf("state = %q, want idle after interrupt", service.State())
+	}
+}

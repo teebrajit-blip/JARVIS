@@ -38,6 +38,7 @@ const (
 	sampleRate      = 16000
 	ringCapacity    = sampleRate * 3 / 2 // 1.5 s of 16-bit mono audio
 	readBufferBytes = sampleRate * 2 / 10
+	followUpDefault = 10 * time.Second
 )
 
 // ErrUnavailable means the platform or the installed models cannot provide
@@ -167,12 +168,19 @@ type Service struct {
 	runCancel context.CancelFunc
 	done      chan struct{}
 
-	speech     speechRun
-	speechSeq  int
-	transcript int
+	speech       speechRun
+	speechSeq    int
+	transcript   int
+	listeningSeq int
 
 	events    map[int]Listener
 	nextEvent int
+}
+
+// SpeakOptions controls optional multi-turn follow-up listening after a reply.
+type SpeakOptions struct {
+	FollowUp        bool
+	FollowUpTimeout time.Duration
 }
 
 // New creates a service and probes local TTS availability. It never opens the
@@ -306,6 +314,10 @@ func (s *Service) setState(next, reason string) {
 		return
 	}
 	s.state = next
+	if previous == StateListening && next != StateListening {
+		// Invalidate any pending listening/follow-up timeout.
+		s.listeningSeq++
+	}
 	if reason != "" {
 		s.reason = reason
 	}
@@ -448,6 +460,7 @@ func (s *Service) Stop() Snapshot {
 		s.speech.cancel()
 	}
 	s.speechSeq++
+	s.listeningSeq++
 	speech := s.speech
 	s.speech = speechRun{}
 	s.mu.Unlock()
@@ -474,6 +487,13 @@ func (s *Service) Stop() Snapshot {
 // Speak synthesises a short local reply. It replaces any speech already in
 // progress and returns immediately.
 func (s *Service) Speak(text string) Snapshot {
+	return s.SpeakWithOptions(text, SpeakOptions{})
+}
+
+// SpeakWithOptions synthesises a short reply and, when FollowUp is true and the
+// pipeline is active, listens for another utterance without requiring the wake
+// phrase again. FollowUpTimeout defaults to 10 seconds (capped at 30).
+func (s *Service) SpeakWithOptions(text string, options SpeakOptions) Snapshot {
 	text = strings.TrimSpace(text)
 	if text == "" {
 		return s.Snapshot()
@@ -481,9 +501,15 @@ func (s *Service) Speak(text string) Snapshot {
 	if len([]rune(text)) > 600 {
 		text = string([]rune(text)[:600])
 	}
+	if options.FollowUpTimeout <= 0 {
+		options.FollowUpTimeout = followUpDefault
+	}
+	if options.FollowUpTimeout > 30*time.Second {
+		options.FollowUpTimeout = 30 * time.Second
+	}
 	if s.cfg.Settings != nil && !s.cfg.Settings.Get().TTSEnabled {
 		s.logger.Debug("speech skipped: tts disabled")
-		s.finishProcessing()
+		s.finishReply(options, "no spoken reply")
 		return s.Snapshot()
 	}
 
@@ -491,7 +517,7 @@ func (s *Service) Speak(text string) Snapshot {
 	if s.speaker == nil || !s.speaker.Available() {
 		s.mu.Unlock()
 		s.logger.Warn("speech synthesis unavailable")
-		s.finishProcessing()
+		s.finishReply(options, "no spoken reply")
 		return s.Snapshot()
 	}
 	if s.speech.cancel != nil {
@@ -537,10 +563,29 @@ func (s *Service) Speak(text string) Snapshot {
 			return
 		}
 		if state == StateSpeaking {
-			s.setState(StateIdle, "reply finished")
+			s.finishReply(options, "reply finished")
 		}
 	}()
 	return s.Snapshot()
+}
+
+// finishReply either starts follow-up listening (while the pipeline is active)
+// or returns a finished reply to idle. A missing TTS adapter behaves the same
+// way, so a voice chat can continue even with spoken replies disabled.
+func (s *Service) finishReply(options SpeakOptions, idleReason string) {
+	s.mu.Lock()
+	active := s.active && s.runCtx != nil
+	state := s.state
+	s.mu.Unlock()
+
+	if options.FollowUp && active && state != StateError {
+		s.setState(StateListening, "follow-up")
+		s.scheduleListeningTimeoutAfter(options.FollowUpTimeout, "follow-up timed out")
+		return
+	}
+	if state == StateProcessing || state == StateSpeaking {
+		s.setState(StateIdle, idleReason)
+	}
 }
 
 // finishProcessing returns to idle when a reply cannot be spoken.
@@ -551,6 +596,23 @@ func (s *Service) finishProcessing() {
 	if state == StateProcessing {
 		s.setState(StateIdle, "no spoken reply")
 	}
+}
+
+// Interrupt stops any speech or listening turn and returns to idle while
+// keeping the microphone pipeline active for the wake word or hotkey. It
+// changes push-to-talk sessions back to wake mode so the next frame does not
+// immediately start listening again.
+func (s *Service) Interrupt() Snapshot {
+	s.stopSpeech()
+	s.mu.Lock()
+	s.mode = ModeWake
+	s.listeningSeq++
+	state := s.state
+	s.mu.Unlock()
+	if state != StateError {
+		s.setState(StateIdle, "interrupted")
+	}
+	return s.Snapshot()
 }
 
 // BargeIn stops speech and returns to listening. The shell may call this from
@@ -832,22 +894,40 @@ func (s *Service) wakePhrase() string {
 }
 
 func (s *Service) scheduleListeningTimeout() {
+	s.scheduleListeningTimeoutAfter(8*time.Second, "listening timed out")
+}
+
+// scheduleListeningTimeoutAfter arms a one-shot timer for the current
+// listening turn. Every call takes a new sequence token, so a follow-up timer
+// cannot end a later turn and an interrupt or stop invalidates it.
+func (s *Service) scheduleListeningTimeoutAfter(timeout time.Duration, reason string) {
+	if timeout <= 0 {
+		timeout = 8 * time.Second
+	}
 	ctx := s.runCtx
 	if ctx == nil {
 		return
 	}
+	s.mu.Lock()
+	s.listeningSeq++
+	seq := s.listeningSeq
+	s.mu.Unlock()
 	go func() {
+		timer := time.NewTimer(timeout)
+		defer timer.Stop()
 		select {
 		case <-ctx.Done():
 			return
-		case <-time.After(8 * time.Second):
+		case <-timer.C:
 		}
 		s.mu.Lock()
+		stale := s.listeningSeq != seq
 		state := s.state
 		s.mu.Unlock()
-		if state == StateListening {
-			s.setState(StateIdle, "listening timed out")
+		if stale || state != StateListening {
+			return
 		}
+		s.setState(StateIdle, reason)
 	}()
 }
 
